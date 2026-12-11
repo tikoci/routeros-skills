@@ -134,13 +134,25 @@ Every router-facing command resolves a **target**:
 - `--quickchr` is exclusive of positional targets, CDB selectors and the
   connection overrides (`--host`, `--port`, `--username`, `--password`,
   `--ssh-key`): `usage/conflicting-flags`. Pick one mechanism per call.
-- **SSH to a quickchr VM needs `--secure-login` at its first boot.** centrs logs
-  in over SSH (`execute --via ssh`, `transfer --via sftp`, `terminal --quickchr`)
-  only with the verified key quickchr creates for a machine *first booted* with
-  `--secure-login` and no `--add-user`. There is no agent-key or password
-  fallback; without that key the call fails `quickchr/ssh-auth-unavailable`, and
-  a machine that already booted has to be recreated to get one. REST and native
-  API work either way.
+- **SSH to a quickchr VM needs quickchr's managed key.** centrs logs in over SSH
+  (`execute --via ssh`, `transfer --via sftp`, `terminal --quickchr`) only with
+  the verified key quickchr creates with `--secure-login`. There is no agent-key
+  or password fallback; without that key the call fails
+  `quickchr/ssh-auth-unavailable`. Pass `--secure-login` at the first boot, or,
+  since quickchr 0.10.0, run `quickchr set <name> --secure-login` on a running
+  machine to add the key without recreating it.[^qc-secure-login] centrs
+  0.1.10's own error text still says to recreate the machine; `set` is the
+  shorter route on 0.10.0.
+- **A managed login breaks centrs 0.1.10's REST and native API on quickchr 0.8+.**
+  centrs 0.1.10 loads quickchr as an optional dependency pinned to `^0.5.2`, so
+  it uses its own nested quickchr 0.5.x even next to a newer one. That copy can't
+  find the managed login quickchr 0.8+ stores, so on a `--secure-login` machine
+  `--via rest-api` and `--via native-api` fail `quickchr/unsupported-via` ("admin
+  disabled, no user provisioned") while `--via ssh` works. A machine whose
+  `admin` has no password is unaffected. On a managed-login machine use `--via ssh`, or in a project pin
+  quickchr with `overrides: { "@tikoci/quickchr": "<version>" }` in
+  `package.json`. Fixed on centrs `main` (tikoci/centrs#687), but not in a
+  published build yet.[^qc-secure-login]
 - **Never put credentials in the target.** `admin:pass@host` (or a URL with
   `user:pass@`) is refused as `input/invalid-target`, with the password
   masked as `***@`.
@@ -518,12 +530,12 @@ native API, an oversized upload fails with `transport/unsupported-operation`.
 The SSH clients run with `BatchMode=yes`, so SFTP never sends a password: on a
 device with no SSH key installed, the auto-hop fails on authentication rather than
 on size. For another router, install a key and pass `--ssh-key`. For a
-`--quickchr` target, the key exists only if the machine was first booted with
-`--secure-login` (see [Naming a router](#naming-a-router) and
-**routeros-tikoci-quickchr-cli**). A booted machine cannot gain the key later. Only
-for a disposable VM, `quickchr clean` and start again with the flag: `clean`
-re-copies the boot disk and recreates extra disks, erasing configuration, app data
-and snapshots, so copy off anything you need first.
+`--quickchr` target, the key exists only once quickchr has made it: a first boot
+with `--secure-login`, or `quickchr set <name> --secure-login` on a running machine
+(quickchr 0.10.0+; see [Naming a router](#naming-a-router) and
+**routeros-tikoci-quickchr-cli**). Before 0.10.0 a booted machine could not gain
+the key, and the only route was `quickchr clean` and a new start with the flag,
+which erases configuration, app data and snapshots.
 
 A CDB record's `via=ssh` selects SFTP, and `--via ssh` is accepted as an alias for
 `sftp`. `download` replaces an existing local file, like `curl -o`.
@@ -696,6 +708,9 @@ on any of it:
   `/home/bun/.config/tikoci/`.
 - The default transport is planned to become native API first, with fallback. Pin
   `--via` where the protocol matters.
+- The optional quickchr dependency accepts every quickchr 0.x from 0.5.4, so
+  `--quickchr` uses the quickchr you installed and finds a 0.8+ managed login
+  (tikoci/centrs#687).
 
 ## Authoritative docs & related skills
 
@@ -728,3 +743,18 @@ on any of it:
 > `docs/CLI.md` and `commands/<name>/` in the repo are authoritative and versioned;
 > when they disagree with this file, they win — and the disagreement is worth
 > reporting at <https://github.com/tikoci/centrs/issues>.
+
+[^qc-secure-login]: Checked 2026-12-11 on Linux/KVM with the published
+    `@tikoci/quickchr@0.10.0` and `@tikoci/centrs@0.1.10`, CHR 7.25.3 x86. A
+    machine started without `--secure-login` failed `execute --via ssh` with
+    `quickchr/ssh-auth-unavailable`. After `quickchr set <name> --secure-login`
+    (16 s), `quickchr inspect --json` listed `batchModes: ["private-key"]`, and
+    `execute --via ssh` and `transfer upload --via sftp` worked. On the same
+    machine `execute` over REST failed `quickchr/unsupported-via` while
+    `quickchr inspect` advertised REST with the managed login, because centrs
+    0.1.10 had loaded its nested quickchr 0.5.6
+    ([tikoci/centrs#687](https://github.com/tikoci/centrs/issues/687), which
+    also records the first-boot `--secure-login` case on quickchr 0.9.0, and the
+    fix, [tikoci/centrs#691](https://github.com/tikoci/centrs/pull/691)). quickchr
+    side: CHANGELOG `[0.10.0]` (tikoci/quickchr#280) and `[0.8.0]` (credential
+    store keyed by data directory, tikoci/quickchr#368).
