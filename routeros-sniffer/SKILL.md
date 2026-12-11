@@ -204,7 +204,9 @@ curl -u admin: -X POST http://<router-ip>/rest/ping \
   -d '{"address":"8.8.8.8","count":"3"}'
 ```
 
-**QEMU user-mode networking note:** The CHR's default gateway (10.0.2.2) is the host. Use this IP as `streaming-server` when using QEMU `-netdev user`. The host must listen on all interfaces (or 10.0.2.2 specifically) to receive the TZSP packets.
+**QEMU user-mode networking note:** The CHR's default gateway (10.0.2.2) is the host. Use this IP as `streaming-server` when using QEMU `-netdev user`; no `hostfwd` is needed for traffic the guest sends. `10.0.2.2` is not a host address. QEMU's user-mode stack (SLIRP) sends each datagram from the host's loopback, `127.0.0.1:<ephemeral port>`, so a receiver bound to `127.0.0.1:37008` gets it, and so does one on `0.0.0.0`. Leave the receiving socket unconnected: the source port is not 37008, so a `connect()`-ed socket drops the packets. With tshark, capture on loopback (`-i lo` on Linux, `-i lo0` on macOS) or `-i any`.[^slirp-tzsp]
+
+With quickchr, `quickchr add <name> --receive tzsp` reserves the port for a machine (37008 for `tzsp`; a clash names the next free one), and `quickchr inspect <name> --json` gives a receiver the port under `receive.tzsp` and the address under `hostGateway`. See the `routeros-tikoci-quickchr-cli` skill.[^slirp-tzsp]
 
 For full QEMU setup details, see the `routeros-qemu-chr` skill. For CHR licensing details (free tier, 60-day trial, speed limits), see [CHR licensing](../routeros-qemu-chr/references/chr-licensing.md).
 
@@ -254,3 +256,4 @@ set streaming-enabled=no streaming-server=0.0.0.0 file-name=""
 - For RouterOS docs lookup: use the `rosetta` MCP server tools (`routeros_search`, `routeros_get_page`)
 
 [^tzsp-lab]: tikoci/tzsp-sniff TZSP sender lab, 2026-11-19: quickchr CHRs on 7.25.1 (x86_64 and arm64) and 7.24.6 long-term (x86_64), raw datagrams and saved files retained as evidence. [`test/lab/tzsp-senders/REPORT.md`](https://github.com/tikoci/tzsp-sniff/blob/c548cfe47f5a675da77b508f10bad29b7a46c2d1/test/lab/tzsp-senders/REPORT.md) (tikoci/tzsp-sniff#7).
+[^slirp-tzsp]: Checked 2026-12-11 on Linux/KVM with CHR 7.25.3 x86 booted by the published `@tikoci/quickchr@0.10.0` with `--receive tzsp`: with `streaming-server=10.0.2.2:37008`, an unconnected Bun UDP socket bound to `127.0.0.1:37008` received 17 TZSP datagrams from `127.0.0.1:59557`, and one bound to `0.0.0.0:37008` received 23 from `127.0.0.1:44111`. `quickchr inspect --json` gave `receive.tzsp` (`host 127.0.0.1`, `hostPort 37008`, `guestHost 10.0.2.2`) and `hostGateway` (`address 10.0.2.2`, `captureInterface any`). The connected-socket case was not re-run here; it is quickchr's [`examples/udp-gateway/`](https://github.com/tikoci/quickchr/tree/main/examples/udp-gateway). Receive slots: quickchr CHANGELOG `[0.7.0]` (tikoci/quickchr#299).
