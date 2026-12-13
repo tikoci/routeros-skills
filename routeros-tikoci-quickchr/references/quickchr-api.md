@@ -61,7 +61,7 @@ Common `StartOptions`:
 | `license` | one-shot trial license at first start: `"p1"` / `"p10"` / `"p-unlimited"` or `LicenseOptions`. 0.6.0 sends RouterOS's spelling `p-unlimited` and still accepts `"unlimited"` for it; on 0.5.x `"unlimited"` failed with HTTP 400. Credentials come from `LicenseOptions`, else both `MIKROTIK_WEB_ACCOUNT` + `MIKROTIK_WEB_PASSWORD` (or their `_FILE` forms), else `~/.config/quickchr/com.quickchr.mikrotik-web.json` (0.9.0+). The OS keychain is no longer read or migrated (#410). Half a pair in `LicenseOptions` throws `INVALID_ARGUMENT` unless the env vars supply the other half (0.8.0, #323) |
 | `deviceMode` | `/system/device-mode` config (provisioning, ≥ 7.20.8) |
 | `identity` | `false` keeps the guest's `/system/identity`. By default a provisioning start sets it to the machine name (0.7.0+, #265); `clean()` replays the choice |
-| `networks` | `NetworkInput[]` — replaces the default single `user` NIC (see networking). Each entry is a string (`"user"`, `"socket::lab"`) or an object with `type` plus optional `speed`, `duplex`, `capture` (0.8.0), `dhcp`, `routeDistance`, `defaultRoute` and `address` (0.10.0), all fixed at creation. `[]` means no NIC at all (0.7.0+, #287). Since 0.6.0 a waiting, non-provisioning `start()` with no `user` NIC is refused with `INVALID_NETWORK` before anything downloads: list `"user"` first, or pass `wait: false` to boot without waiting. Provisioning needs a `user` NIC regardless (`NETWORK_UNAVAILABLE`) (#268). Since 0.10.0 a `user` NIC not listed first is refused when the start waits, and a new machine with `user` plus `shared`/`bridged`/`vmnet-*` gets a DHCP client on each at first boot that makes the LAN the default route (`dhcp: false` per NIC to opt out, #258). On macOS without root, `shared`/`bridged:<iface>` need a socket_vmnet daemon from `quickchr networks create <net>` (once per network, sudo, QEMU 7.2+) or fail with `NETWORK_UNAVAILABLE`; as root, native vmnet still works (#256) |
+| `networks` | `NetworkInput[]` — replaces the default single `user` NIC (see networking). Each entry is a string (`"user"`, `"socket::lab"`) or an object with `type` plus optional `speed`, `duplex`, `capture` (0.8.0), `dhcp`, `routeDistance`, `defaultRoute` and `address` (0.10.0), all fixed at creation. `[]` means no NIC at all (0.7.0+, #287). Since 0.6.0 a waiting, non-provisioning `start()` with no `user` NIC is refused with `INVALID_NETWORK` before anything downloads: list `"user"` first, or pass `wait: false` to boot without waiting. Provisioning needs a `user` NIC regardless (`NETWORK_UNAVAILABLE`) (#268). Since 0.10.0 a `user` NIC not listed first is refused when the start waits, and a new machine with `user` plus `shared`/`bridged`/`vmnet-*` gets a DHCP client on each at first boot that makes the LAN the default route (`dhcp: false` opts out one NIC; user-only routing needs it on every real NIC, #258). On macOS without root, `shared`/`bridged:<iface>` need a socket_vmnet daemon from `quickchr networks create <net>` (once per network, sudo, QEMU 7.2+) or fail with `NETWORK_UNAVAILABLE`; as root, native vmnet still works (#256) |
 | `extraPorts` | custom host→guest forwards — `PortMapping[]` with `proto` `"tcp"` or `"udp"`. One without a host port goes to +9 of the block, then to a second block (0.9.0+) |
 | `receivePorts` | guest→host receive slots, `ReceivePort[]` (`[parseReceiveSpec("tzsp")]` gives the CLI's defaults): reserves a port per machine and adds no forward. Needs a `user` NIC (0.7.0+, #299) |
 | `portBase` | first port of the 10-port block (auto-allocated if omitted: 8810 on an empty host since 0.9.0, 9100 before) |
@@ -117,7 +117,7 @@ already has is reported as applied rather than refused.
 | `stop()` | power cut: SIGTERM to QEMU, SIGKILL after 5s. No guest shutdown. Since 0.9.0 it waits for QEMU to exit and throws `PROCESS_FAILED` if QEMU survives SIGKILL (#145) |
 | `shutdown({ timeoutMs? })` | `/system/shutdown` over REST, wait for QEMU to exit (default 10,000 ms), else a power cut. Returns `{ outcome: "guest-exited" \| "forced" \| "already-stopped", requestError? }`. An HTTP 400 `interrupted` can accompany a clean exit (#143). On RouterOS 6 the request fails with `REST_UNAVAILABLE` (in `requestError`), so it waits out `timeoutMs` and returns `forced` |
 | `clean()` | reset the boot disk to the factory image and clear its credentials; also reopens the provisioning window |
-| `remove()` / `destroy()` | lifecycle teardown. Since 0.7.0 `remove()` refuses with `MACHINE_RUNNING` while the directory's QEMU is alive (#294) |
+| `remove()` / `destroy()` | lifecycle teardown. `remove()` stops a running QEMU, then deletes the machine and its disks; it does **not** refuse a running machine. The static `QuickCHR.removeOrphan(name)`, for a directory with no readable `machine.json`, refuses with `MACHINE_RUNNING` while that directory's QEMU is alive and deletes nothing (0.7.0, #294) |
 
 **Properties:** `name`, `state`, `ports`, `restUrl`, `sshPort`, `portBase`,
 `captureInterface` (`"lo0"` on macOS, `"any"` on Linux), `receive`
@@ -254,8 +254,9 @@ Codes whose meaning widened since 0.6.0:
 - `PROCESS_FAILED` (0.9.0): `stop`, `remove`, `clean` and `shutdown()` also
   throw it when QEMU is still running 5 s after SIGKILL, where they used to
   report success (#145).
-- `MACHINE_RUNNING` (0.7.0): `remove()` refuses while the directory's QEMU is
-  alive (#294); `changeNetworks()` refuses a running machine (0.10.0).
+- `MACHINE_RUNNING` (0.7.0): `QuickCHR.removeOrphan()` refuses while the
+  orphan directory's QEMU is alive (#294); instance `remove()` stops QEMU
+  instead. `changeNetworks()` refuses a running machine (0.10.0).
 - `MACHINE_LOCKED` (0.10.0): a `start` that waited out a concurrent `clean`
   of the same machine now fails with it, where it booted without the
   first-boot setup (#447). Run `start` again.

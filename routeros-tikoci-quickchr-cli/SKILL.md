@@ -98,10 +98,11 @@ quickchr remove lab-a
   interactive view (`monitor-traffic` without `once`, the pager) fails
   `EXEC_FAILED`, and one that never ends (`/ping` without `count=`)
   times out, after which quickchr sends Ctrl-C and the console works for
-  the next exec. `remove` deletes the machine, and refuses with
-  `MACHINE_RUNNING` while its QEMU is alive (0.7.0+). `list` shows state
-  and PIDs; `list --stats` adds each QEMU's CPU and memory
-  (0.9.0+).[^ground-exec]
+  the next exec. **`remove` stops a running machine and deletes it**,
+  disks included, without asking. Only for a leftover directory with no
+  readable `machine.json` does it refuse with `MACHINE_RUNNING` while that
+  directory's QEMU is alive (0.7.0+). `list` shows state and PIDs;
+  `list --stats` adds each QEMU's CPU and memory (0.9.0+).[^ground-exec]
 - **Scripts read `--json`.** Since 0.9.0 every read command takes it
   (`list`, `get`, `disk`, `networks`, `networks sockets`, …), and the
   tables are borderless with upper-case headers, so a script that matched
@@ -234,12 +235,13 @@ first two cases for inspection.
   boot adds a DHCP client to each of those NICs at route distance 1, 2, …
   in NIC order, and moves ether1's client to distance 100. `list` shows
   the plan as `user,route-distance=100, shared,route-distance=1`, and
-  `start` reports the lease without waiting for it. Add `,dhcp=off` to a
-  NIC to keep 0.9's routing (only user mode routes). `,dhcp=on` gives a
-  `socket` or `tap` NIC a client too, and `,route-distance=<n>` /
-  `,default-route=no` set the rest. `/app` ports forwarded through `user`
-  are not yet checked on such a machine (quickchr#436); `,dhcp=off`
-  restores the old routing if one stops answering.[^dhcp-plan]
+  `start` reports the lease without waiting for it. `,dhcp=off` removes
+  one NIC's client, so to keep 0.9's routing (only user mode routes) add
+  it to **every** real NIC. `,dhcp=on` gives a `socket` or `tap` NIC a
+  client too, and `,route-distance=<n>` / `,default-route=no` set the
+  rest. `/app` ports forwarded through `user` are not yet checked on such
+  a machine (quickchr#436); `,dhcp=off` on each real NIC restores the old
+  routing if one stops answering.[^dhcp-plan]
 - **A static address at first boot (0.10.0):**
   `--add-network 'socket::lab,address=10.58.0.1/24'` adds that
   `/ip/address` (no route), so two machines on one link can ping as soon
@@ -727,7 +729,10 @@ not have, and times out. Use 7.x there, or upgrade.
     command, an interactive view, a timeout and the exec after it),
     `exec --help`, `remove` and `list --stats` on 0.10.0:
     [0.10.0 package review](./references/cli-grounding.md#quickchr-0100-package-review);
-    the `remove` refusal of a live QEMU (#294) was not forced.
+    every machine was stopped before `remove`. That `remove` stops a
+    running machine is read from `removeUnderLock()` and `cmdRemove()` in
+    quickchr's source at `v0.10.0`; the orphan refusal (#294) was not
+    forced.
 [^ground-cache]: `references/cli-grounding.md` §Cache; quickchr
     CHANGELOG 0.4.8 "Added" (`cache add`, `cache key`).
 [^field]: Field lab notes: `--add-network` at `add` time, never a

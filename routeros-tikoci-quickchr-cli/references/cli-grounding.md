@@ -1003,7 +1003,8 @@ disk read `ext4` and the same `set` was accepted (`disk: pcie1`).
 - A real `shared`/`bridged` NIC, its lease and default route; a `socket`
   NIC with `dhcp=on` stood in. The `/app` port question on such a machine
   (#436) is open upstream.
-- The `user`-not-first refusal, `--no-network`, `remove` of a live QEMU
+- The `user`-not-first refusal, `--no-network`, `remove` of a running
+  machine (stops QEMU, per the source), the orphan-directory refusal
   (#294), `PROCESS_FAILED` on a QEMU that survives SIGKILL (#145), and a
   receive-port clash.
 - mcast delivery between members, and the named `listen-connect` retry

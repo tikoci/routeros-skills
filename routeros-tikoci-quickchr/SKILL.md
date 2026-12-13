@@ -148,8 +148,9 @@ quickchr configures more NICs at first boot, over REST:
 
 - **A DHCP client on each real NIC** (`shared`, `bridged`, `vmnet-*`), at
   route distance 1, 2, … in NIC order, and `ether1`'s client moves to
-  distance 100. The LAN becomes the default route. `dhcp: false` on a NIC
-  (`,dhcp=off`) keeps 0.9's routing; `dhcp: true` gives a `socket` or
+  distance 100. The LAN becomes the default route. `dhcp: false`
+  (`,dhcp=off`) removes only that NIC's client, so keeping 0.9's
+  user-only routing takes it on **every** real NIC; `dhcp: true` gives a `socket` or
   `tap` NIC a client too; `routeDistance` and `defaultRoute` set the rest.
   `start()` does not wait for the lease.
 - **`address: "10.58.0.1/24"`** adds a static `/ip/address` (no route) and
@@ -175,7 +176,7 @@ QEMU restart. `examples/mlag` is the worked consumer of all of them.
 | `reset()` | `system_reset`: RouterOS cold-boots in the same QEMU process, sockets kept; resolves REST-ready |
 | `link("ether2", "down")` | drops carrier on **this machine's** NIC only (`set_link`); the far end of a socket link keeps carrier, so a cable pull is a call on both machines |
 | `fault("ether2", { drop: "egress" })` | drops every frame one way (or `both`) while both ends stay `running=yes`, like a half-failed optic. `null` clears; `faults()` reads them back |
-| `capture()` / `captureFiles()` | per-NIC pcap through QEMU `filter-dump`, one file per QEMU start. The NIC needs `capture` set at creation (`"on"` or paused `"off"`); `capture()` only switches that filter, and is refused on a NIC without one |
+| `capture()` / `captureFiles()` | per-NIC pcap through QEMU `filter-dump`, one file per QEMU start. The NIC needs `capture` set at creation: `true` or `{ start: "on" }` to record from boot, `{ start: "off" }` to start paused (`dir` sets the directory). `capture(port, "on" \| "off")` only switches that filter, and is refused on a NIC without one |
 
 Ports are named `etherN` in NIC order, even after the guest renames them.
 `link()` and `fault()` are runtime only: a new QEMU launch brings every NIC
@@ -308,11 +309,15 @@ centrs's own integration tests work this way.[^tests]
   refused by `stop()`, `shutdown()`, `remove()` and `clean()` with
   `PERMISSION_DENIED` since 0.6.0. Run them as that user against the same
   data dir.
-- **Teardown can fail now.** `remove()` refuses with `MACHINE_RUNNING`
-  while the directory's QEMU is alive (0.7.0), and `stop()`, `remove()`,
-  `clean()` and `shutdown()` throw `PROCESS_FAILED` when QEMU survives
-  SIGKILL (0.9.0), where they used to report success. An `afterAll` that
-  must not throw should catch and log it.
+- **`remove()` does not protect a running machine.** On a machine with
+  readable state it stops a running QEMU, then deletes the machine and its
+  disks. Only `QuickCHR.removeOrphan()`, for a directory with no readable
+  `machine.json`, refuses with `MACHINE_RUNNING` while that directory's
+  QEMU is alive (0.7.0, #294), and then deletes nothing.
+- **Teardown can fail now.** `stop()`, `remove()`, `clean()` and
+  `shutdown()` throw `PROCESS_FAILED` when QEMU survives SIGKILL (0.9.0),
+  where they used to report success. An `afterAll` that must not throw
+  should catch and log it.
 - **`BOOT_TIMEOUT` on a restart:** 0.5.0 preserves a machine that
   booted before. A machine created by
   the same call is still removed, and one `add()` created that never
