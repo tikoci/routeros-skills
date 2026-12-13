@@ -45,6 +45,7 @@ centrs
 Cgt
 changeme
 chardev
+chardevs
 chipset
 cli
 cmr
@@ -211,6 +212,7 @@ MPLS
 mtu
 MTWEI
 multipoint
+multiqueue
 MVRP
 myapp
 mybridge

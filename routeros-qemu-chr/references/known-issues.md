@@ -77,25 +77,27 @@ socat -,rawer UNIX-CONNECT:/tmp/serial.sock,retry=10,interval=1
 
 ## UNIX Socket Path Length
 
-A UNIX socket path is limited by `sun_path`: 104 bytes on macOS, 108 on Linux. QEMU
-accepts one byte less for a `dgram` netdev than for a listening chardev:
+A UNIX socket path is limited by `sun_path`: 104 bytes on macOS, 108 on Linux. What QEMU
+accepts depends on the option:
 
 | Option | macOS (QEMU 11.1.1) | Linux (QEMU 11.1.2) | Error when too long |
 |---|---|---|---|
-| `-netdev dgram` `local.path` / `remote.path` | at most 103 bytes | at most 107 bytes | `UNIX socket path '…' is too long`, at spawn |
-| `-chardev socket,server=on` (monitor, serial, QGA) | 104 bytes worked; 110 failed | at most 108 bytes | `Path must be less than 104 bytes` (macOS) / `108 bytes` (Linux) |
+| `-netdev dgram` `local.path` / `remote.path` | 103 bytes accepted, 104 refused | 107 accepted, 108 refused | `UNIX socket path '…' is too long`, at spawn |
+| `-chardev socket,server=on` (monitor, serial, QGA) | 104 accepted, 110 refused (lengths between not recorded) | 108 accepted, 109 refused | macOS: `Path must be less than 104 bytes`; Linux: `UNIX socket path '…' is too long`, then `Path must be less than 108 bytes` |
 
 Long temp or data directories reach this quickly. Check the length before spawning, or keep
 sockets under a short directory.[^sun-path]
 
 ## Snapshot Won't Load After the NIC Option ROM Changed
 
-A `savevm` snapshot taken while a NIC loaded iPXE's option ROM fails to `loadvm` once the
-ROM is gone (`romfile=` empty, or `ipxe-qemu` removed):
+A `savevm` snapshot taken while a NIC loaded iPXE's option ROM fails to `loadvm` into a
+QEMU where that NIC has `romfile=` empty. The reply names the ROM's RAM block, whose path
+follows the NIC's PCI slot, for example
 `Unknown ramblock "0000:00:02.0/virtio-net-pci.rom", cannot accept migration`. The reverse
 (saved without the ROM, loaded with it) works. When checking an HMP `loadvm` reply, look at
-every line: the reason comes first and the `Error:` line second. A failed `loadvm` also
-leaves the VM `paused (restore-vm)`; `cont` it only if it was running before.[^rom-snap]
+every line: the reason comes first and the `Error:` line second. A failed `loadvm` on a
+running VM leaves it `paused (restore-vm)` (on a VM held with `-S` it stays
+`paused (prelaunch)`); `cont` it only if it was running before.[^rom-snap]
 
 The same holds for PCI addresses: QEMU identifies saved VirtIO devices by PCI path, so a
 snapshot loads only into a QEMU that places every device where it was at the save.
@@ -111,4 +113,4 @@ cp "$VARS_ORIGINAL" "$VARS_COPY"
 ```
 
 [^sun-path]: quickchr [`qemu.instructions.md`](https://github.com/tikoci/quickchr/blob/092d1eef6c690087902abb4b39dd3a48db3b6732/.github/instructions/qemu.instructions.md) "Every inter-VM L2 transport fails silently" (QEMU 11.1.1, macOS). Linux: run for this skill on QEMU 11.1.2 x86_64 with `-S` and no disk, path lengths 106–109. [tikoci/quickchr#454](https://github.com/tikoci/quickchr/issues/454).
-[^rom-snap]: quickchr DESIGN.md decision 14 and `qemu.instructions.md` "NIC option ROM" (QEMU 11.1.2). [tikoci/quickchr#327](https://github.com/tikoci/quickchr/issues/327).
+[^rom-snap]: quickchr DESIGN.md decision 14, `qemu.instructions.md` "NIC option ROM" and "Pausing a guest" (QEMU 11.1.2), and the `loadvm` reply fixture in `test/unit/monitor-response.test.ts`; the `-S` case was reproduced on QEMU 11.1.2 for this skill. [tikoci/quickchr#327](https://github.com/tikoci/quickchr/issues/327).
