@@ -606,8 +606,8 @@ its REST path can't log in to a `--secure-login` machine on quickchr 0.8+
   it.
 
 The `start` took 73 s on HVF (0.6.0, 7.25.1) and 85 s on KVM (0.10.0,
-7.25.3): package reboot plus device-mode power-cycle. On 0.10.0 the two
-disk commands were checked over REST. After it, `/app` is
+7.25.3): package reboot plus device-mode power-cycle (on 0.10.0 the two
+disk commands were checked over REST). After that start, `/app` is
 ordinary RouterOS. Two lab-relevant
 facts are in **routeros-app-yaml**: an added app starts **disabled**,
 and a new app defaults to `use-https=yes`. On the free-license 7.25.1
