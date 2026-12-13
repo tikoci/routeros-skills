@@ -90,8 +90,8 @@ quickchr remove lab-a
   `exec --help` lists `--via auto|rest|qga`, and **`qga` is narrower than
   it looks**: RouterOS only starts its guest agent for an **x86** CHR
   under **Linux KVM**. Under macOS HVF or TCG the port is presented but
-  the guest never opens it, and ARM64 CHR has no QGA at all — both time
-  out. Stay on REST unless you are on Linux/KVM with an x86 guest.
+  the x86 guest never opens it, so the exec times out; on an ARM64 CHR
+  `--via qga` fails at once with `QGA_UNSUPPORTED`. Stay on REST unless you are on Linux/KVM with an x86 guest.
   `--via console` also works, though the help leaves it out
   (quickchr#459): it types the command on the serial console, about 11 s
   for a short command on KVM. Since 0.10.0 a command that opens an
@@ -225,17 +225,18 @@ first two cases for inspection.
 - Put `user` **first**: `--add-network user --add-network
   'socket::lab-link'`. quickchr reaches the guest through it (dynamic
   `10.0.2.15/24` on ether1): readiness, provisioning and every host
-  port-forward go that way. Since 0.10.0 a `user` NIC listed later is
-  refused when `start` waits for the boot; it used to time
-  out.[^ground-nic]
+  port-forward go that way. Since 0.10.0 a first boot that waits (also
+  the first boot after `clean`) refuses a `user` NIC listed later; it
+  used to time out. A machine that has booted is not checked, since its
+  disk may carry a DHCP client added by hand.[^ground-nic]
 - **Any `--add-network` replaces the default NIC**, so name `user`
   yourself. Since 0.6.0 a waiting, non-provisioning `start` with no
   `user` NIC is refused up front (`INVALID_NETWORK`, nothing downloaded;
   0.5.x sat silent until the boot timeout). `--no-wait` boots it without
   waiting. Provisioning (`--secure-login`, packages, device-mode, …)
   needs a `user` NIC regardless and fails with `NETWORK_UNAVAILABLE`
-  without one. `--no-network` means no NIC at all (0.7.0+), and can't be
-  combined with `--add-network`.[^release060]
+  without one.[^release060] `--no-network` means no NIC at all (0.7.0+),
+  and can't be combined with `--add-network`.[^release0710]
 - **A real LAN becomes the default route (0.10.0)** once its lease binds. On a new machine
   with `user` plus `shared`, `bridged:<iface>` or `vmnet-*`, the first
   boot adds a DHCP client to each of those NICs at route distance 1, 2, …
@@ -251,10 +252,14 @@ first two cases for inspection.
   client too, and `,route-distance=<n>` / `,default-route=no` set the
   rest. `/app` ports forwarded through `user` are not yet checked on such
   a machine (quickchr#436); `,dhcp=off` on each real NIC restores the old
-  routing if one stops answering.[^dhcp-plan]
+  routing if one stops answering. Like other provisioning, the plan needs
+  RouterOS 7.20.8+: an older guest skips the automatic clients with a
+  warning, and refuses `,dhcp=on`, a route option or `address=` with
+  `PROVISIONING_VERSION_UNSUPPORTED`.[^dhcp-plan]
 - **A static address at first boot (0.10.0):**
   `--add-network 'socket::lab,address=10.58.0.1/24'` adds that
-  `/ip/address` (no route), so two machines on one link can ping as soon
+  `/ip/address` and its connected subnet, with no default route or
+  gateway, so two machines on one link can ping as soon
   as `start` returns. It is refused on `user` and inside
   `10.0.2.0/24`.[^dhcp-plan]
 - **Other NIC options** follow the specifier after commas, fixed at
@@ -279,8 +284,10 @@ first two cases for inspection.
   native vmnet.[^release060]
 - For an L2 link between two VMs, prefer a **named socket**
   `socket::<name>`. It resolves through a registry entry, defaults to
-  `dgram` (a unix datagram pair) off Windows, and **either machine may
-  start first** — there are no listener/connector roles to get wrong.
+  `dgram` (a unix datagram pair) off Windows, and on `dgram` **either
+  machine may start first** — there are no listener/connector roles to
+  get wrong. The Windows default, `listen-connect`, gets the same only on
+  QEMU 8.0+ (next section).
   `start` prints the transport each link resolved to. Verified: two
   machines on one `socket::` link, started in arbitrary order, static
   `/24`s on ether2, ping 3/3 on a macOS host.[^ground-l2]
@@ -304,7 +311,8 @@ pair, filesystem-confined, two machines) on macOS/Linux and
 `listen-connect` (TCP pair) on Windows, which has no AF_UNIX datagram
 socket. Since 0.8.0 a named `listen-connect` link on QEMU 8.0+ retries
 from its connecting end, so either machine may start or restart first;
-QEMU 7.2 keeps the listener-first order. `--mode mcast` is UDP multicast
+QEMU 7.2 and older, or a version quickchr can't read, keep the
+listener-first order. `--mode mcast` is UDP multicast
 `230.0.0.1` — the only N-way transport, and the only one that fails
 silently.[^ground-sock]
 
@@ -442,8 +450,9 @@ quickchr set lab-a --fault ether2=none
 - On macOS/HVF x86, the first pause after a boot of 20 s or more makes the
   guest reboot on `continue` (quickchr#377).
 
-quickchr's `examples/mlag` drives all of these against an MLAG pair with
-LACP-bonded hosts.
+quickchr's `examples/mlag` uses pause, continue, reset, link state and
+frame drops against an MLAG pair with LACP-bonded hosts, with optional
+capture from boot.
 
 ## Device-mode: the window closes at first boot
 
@@ -496,9 +505,11 @@ the original command, because a refused request is not saved.[^window]
 
 **centrs over SSH and SFTP needs the managed key.** (quickchr's own
 `upload`/`download` can use a password login instead.) `--secure-login`
-creates the managed `quickchr` user and the batch-verified SSH key that
-`quickchr inspect --json` advertises
-(`services.ssh.auth.batchModes: ["private-key"]`). centrs uses that key
+creates the managed `quickchr` user and installs an SSH key.
+`quickchr inspect --json` advertises the key
+(`services.ssh.auth.batchModes: ["private-key"]`) only once a batch login
+with it has verified; a first boot whose check fails still succeeds, with
+a warning, and leaves `batchModes` empty. centrs uses that key
 for every SSH path (`execute --via ssh`, `transfer --via sftp`,
 `terminal`) and never falls back to a password; without it the call fails
 `quickchr/ssh-auth-unavailable`. Pass `--secure-login` at the first boot,
@@ -594,8 +605,9 @@ its REST path can't log in to a `--secure-login` machine on quickchr 0.8+
   older machine it can, which breaks an `/app/settings disk=` that names
   it.
 
-The run above took 73 s on HVF (0.6.0, 7.25.1) and 85 s on KVM (0.10.0,
-7.25.3): package reboot plus device-mode power-cycle. After it, `/app` is
+The `start` took 73 s on HVF (0.6.0, 7.25.1) and 85 s on KVM (0.10.0,
+7.25.3): package reboot plus device-mode power-cycle. On 0.10.0 the two
+disk commands were checked over REST. After it, `/app` is
 ordinary RouterOS. Two lab-relevant
 facts are in **routeros-app-yaml**: an added app starts **disabled**,
 and a new app defaults to `use-https=yes`. On the free-license 7.25.1
@@ -643,10 +655,10 @@ not have, and times out. Use 7.x there, or upgrade.
 - [`references/cli-grounding.md`](./references/cli-grounding.md) —
   the live runs (commands, outputs, timings, environment) and an
   explicit list of what was *not* re-verified there.
-- quickchr [`MANUAL.md`](https://github.com/tikoci/quickchr/blob/main/MANUAL.md),
-  [`DESIGN.md`](https://github.com/tikoci/quickchr/blob/main/DESIGN.md),
-  [`docs/networking.md`](https://github.com/tikoci/quickchr/blob/main/docs/networking.md),
-  [`CHANGELOG.md`](https://github.com/tikoci/quickchr/blob/main/CHANGELOG.md) —
+- quickchr [`MANUAL.md`](https://github.com/tikoci/quickchr/blob/v0.10.0/MANUAL.md),
+  [`DESIGN.md`](https://github.com/tikoci/quickchr/blob/v0.10.0/DESIGN.md),
+  [`docs/networking.md`](https://github.com/tikoci/quickchr/blob/v0.10.0/docs/networking.md),
+  [`CHANGELOG.md`](https://github.com/tikoci/quickchr/blob/v0.10.0/CHANGELOG.md) —
   authoritative behavior reference; the skill favors stable CLI
   concepts over version-specific flags.
 - Field lab that motivated this skill: external 3-CHR lab notes
@@ -738,7 +750,7 @@ not have, and times out. Use 7.x there, or upgrade.
     CHR 7.24.5 and 6.49.23 x86
     (`references/cli-grounding.md` §quickchr 0.5.0 re-check), and
     checked against quickchr's
-    [`CHANGELOG.md`](https://github.com/tikoci/quickchr/blob/main/CHANGELOG.md)
+    [`CHANGELOG.md`](https://github.com/tikoci/quickchr/blob/v0.10.0/CHANGELOG.md)
     `[0.5.0]` section. Underneath that pass sits the 0.4.8 one (CHR
     7.24.4 x86, QEMU 11.1.1 + HVF on macOS Intel, 0.4.7 as a control):
     the named-socket `dgram` default, the printed transport, the

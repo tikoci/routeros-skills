@@ -14,8 +14,8 @@
 
 A fuller map of the `@tikoci/quickchr` library surface than the SKILL body. This is
 a navigational summary — the **authoritative, versioned** source is the quickchr
-[`MANUAL.md`](https://github.com/tikoci/quickchr/blob/main/MANUAL.md) and the JSDoc
-in [`src/lib/types.ts`](https://github.com/tikoci/quickchr/blob/main/src/lib/types.ts).
+[`MANUAL.md`](https://github.com/tikoci/quickchr/blob/v0.10.0/MANUAL.md) and the JSDoc
+in [`src/lib/types.ts`](https://github.com/tikoci/quickchr/blob/v0.10.0/src/lib/types.ts).
 Verify signatures there before relying on exact shapes; this doc favors stable
 concepts over version-specific detail. Installed from npm as `@tikoci/quickchr`
 (`bun add @tikoci/quickchr@0.10.0`, or `bunx @tikoci/quickchr@0.10.0 <cmd>` without installing).
@@ -61,7 +61,7 @@ Common `StartOptions`:
 | `license` | one-shot trial license at first start: `"p1"` / `"p10"` / `"p-unlimited"` or `LicenseOptions`. 0.6.0 sends RouterOS's spelling `p-unlimited` and still accepts `"unlimited"` for it; on 0.5.x `"unlimited"` failed with HTTP 400. Credentials come from `LicenseOptions`, else both `MIKROTIK_WEB_ACCOUNT` + `MIKROTIK_WEB_PASSWORD` (or their `_FILE` forms), else `~/.config/quickchr/com.quickchr.mikrotik-web.json` (0.9.0+). The OS keychain is no longer read or migrated (#410). Each source counts only as a complete pair: half a pair in `LicenseOptions` throws `INVALID_ARGUMENT` unless the env vars supply the other half (0.8.0, #323). A lone plain env var is ignored in favor of the saved file; a lone `_FILE` var, or a var set together with its `_FILE` form, throws `INVALID_ARGUMENT` |
 | `deviceMode` | `/system/device-mode` config (provisioning, ≥ 7.20.8) |
 | `identity` | `false` keeps the guest's `/system/identity`. By default a provisioning start sets it to the machine name (0.7.0+, #265); `clean()` replays the choice |
-| `networks` | `NetworkInput[]` — replaces the default single `user` NIC (see networking). Each entry is a string (`"user"`, `"socket::lab"`) or an object with `type` plus optional `speed`, `duplex`, `capture` (0.8.0), `dhcp`, `routeDistance`, `defaultRoute` and `address` (0.10.0), all fixed at creation. `[]` means no NIC at all (0.7.0+, #287). Since 0.6.0 a waiting, non-provisioning `start()` with no `user` NIC is refused with `INVALID_NETWORK` before anything downloads: list `"user"` first, or pass `wait: false` to boot without waiting. Provisioning needs a `user` NIC regardless (`NETWORK_UNAVAILABLE`) (#268). Since 0.10.0 a `user` NIC not listed first is refused when the start waits, and a new machine with `user` plus `shared`/`bridged`/`vmnet-*` gets a DHCP client on each at first boot that makes the LAN the default route (`dhcp: false` opts out one NIC; user-only routing needs it on every real NIC, #258). On macOS without root, `shared`/`bridged:<iface>` need a socket_vmnet daemon from `quickchr networks create <net>` (once per network, sudo, QEMU 7.2+) or fail with `NETWORK_UNAVAILABLE`; as root, native vmnet still works (#256) |
+| `networks` | `NetworkInput[]` — replaces the default single `user` NIC (see networking). Each entry is a string (`"user"`, `"socket::lab"`) or an object with `type` plus optional `speed`, `duplex`, `capture` (0.8.0), `dhcp`, `routeDistance`, `defaultRoute` and `address` (0.10.0), all fixed at creation. `[]` means no NIC at all (0.7.0+, #287). Since 0.6.0 a waiting, non-provisioning `start()` with no `user` NIC is refused with `INVALID_NETWORK` before anything downloads: list `"user"` first, or pass `wait: false` to boot without waiting. Provisioning needs a `user` NIC regardless (`NETWORK_UNAVAILABLE`) (#268). Since 0.10.0 a waiting first boot (also after `clean()`) refuses a `user` NIC not listed first, and a new machine with `user` plus `shared`/`bridged`/`vmnet-*` gets a DHCP client on each at first boot that makes the LAN the default route (`dhcp: false` opts out one NIC; user-only routing needs it on every real NIC, #258). The plan and `address` need RouterOS 7.20.8+: older guests skip the automatic clients with a warning and refuse explicit client options or `address` with `PROVISIONING_VERSION_UNSUPPORTED`. On macOS without root, `shared`/`bridged:<iface>` need a socket_vmnet daemon from `quickchr networks create <net>` (once per network, sudo, QEMU 7.2+) or fail with `NETWORK_UNAVAILABLE`; as root, native vmnet still works (#256) |
 | `extraPorts` | custom host→guest forwards — `PortMapping[]` with `proto` `"tcp"` or `"udp"`. One without a host port goes to +9 of the block, then to a second block (0.9.0+) |
 | `receivePorts` | guest→host receive slots, `ReceivePort[]` (`[parseReceiveSpec("tzsp")]` gives the CLI's defaults): reserves a port per machine and adds no forward. Needs a `user` NIC (0.7.0+, #299) |
 | `portBase` | first port of the 10-port block (auto-allocated if omitted: 8810 on an empty host since 0.9.0, 9100 before) |
@@ -84,8 +84,9 @@ entry points: `QuickCHR.add(opts)`, `QuickCHR.list()`, `QuickCHR.get(name)`
 Provisioning options apply on a machine's **first boot**. Passed to `start()`
 on a machine that has booted, they throw
 `PROVISIONING_WINDOW_CLOSED` naming the route that still works:
-`setDeviceMode()`, `installPackage()`, or `clean()` and then the original
-`start()` again. (0.4.8 dropped them silently.) An option the machine
+`setDeviceMode()`, `installPackage()`, `license()` or (0.10.0+)
+`setSecureLogin()` for their own changes, else `clean()` and then the
+original `start()` again. (0.4.8 dropped them silently.) An option the machine
 already has is reported as applied rather than refused.
 
 ## `ChrInstance`
@@ -110,7 +111,7 @@ already has is reported as applied rather than refused.
 | `availablePackages()` | package names available for this version/arch |
 | `upload(local, remote?)` / `download(remote, local)` | SCP file transfer |
 | `subprocessEnv()` | env vars for a child process (see below) |
-| `descriptor()` | `Descriptor` (`descriptorVersion: 1`): `name`, `version`, `arch`, `status`, `pid`, `services` (`rest-api`, `native-api`, `ssh`: `url`, `port`, `auth` with raw `basic` and encoded `header`), `customForwards` (other forwards), `networks`. `quickchr inspect --json` prints the same contract. Since 0.7.0 also `hostGateway` (`{ address: "10.0.2.2", captureInterface }`, `null` with no `user` NIC) and `receive`; bind a receiver to a slot's `host:hostPort`, unconnected, and point the guest at `guestHost:guestPort` |
+| `descriptor()` | `Descriptor` (`descriptorVersion: 1`): `name`, `version`, `arch`, `status`, `pid`, `services` (`rest-api`, `native-api`, `ssh`: `url`, `port` and transport-specific `auth`; only `rest-api`'s has raw `basic` and encoded `header`, and `ssh`'s has `batchModes` plus `privateKeyPath` once the key is verified), `customForwards` (other forwards), `networks`. `quickchr inspect --json` prints the same contract. Since 0.7.0 also `hostGateway` (`{ address: "10.0.2.2", captureInterface }`, `null` with no `user` NIC) and `receive`; bind a receiver to a slot's `host:hostPort`, unconnected, and point the guest at `guestHost:guestPort` |
 | `snapshot(...)` | qcow2 savevm/loadvm/list/delete |
 | `qga(cmd, args?)` | QEMU Guest Agent (x86 on **Linux with KVM only**; excludes macOS/HVF and Windows) |
 | `setDeviceMode(opts)` | change device-mode on a running machine; power-cycles QEMU and verifies |
@@ -180,7 +181,7 @@ Exported from the package root (0.10.0):
 A test hook's timeout must outlive quickchr's own waits (the respawn, the
 failure report, the lock), or the runner cuts `start()` off before it can report
 a `BOOT_TIMEOUT`. quickchr's MANUAL gives the arithmetic in
-[Using quickchr in another project's tests](https://github.com/tikoci/quickchr/blob/main/MANUAL.md#using-quickchr-in-another-projects-tests);
+[Using quickchr in another project's tests](https://github.com/tikoci/quickchr/blob/v0.10.0/MANUAL.md#using-quickchr-in-another-projects-tests);
 the SKILL body has the rules.
 
 ## Port layout
@@ -261,7 +262,7 @@ Codes whose meaning widened since 0.6.0:
   of the same machine now fails with it, where it booted without the
   first-boot setup (#447). Run `start` again.
 - `INVALID_NETWORK` (0.9.0): an `mcast` NIC on Windows; (0.10.0) a `user` NIC
-  not first on a waiting start, and NIC options a booted machine can't apply.
+  not first on a waiting first boot, and NIC options a booted machine can't apply.
 - A console `exec` that times out reports `BOOT_TIMEOUT` on 0.10.0, with
   text saying whether the console came back after the Ctrl-C.
 

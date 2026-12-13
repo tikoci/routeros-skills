@@ -51,12 +51,12 @@ await chr.remove();   // tear down
 `exec()` runs a CLI command (config writes, scripts) and returns `{ output, via }`;
 `rest()` does a REST call and returns parsed JSON. Install from npm (`bun add @tikoci/quickchr@0.10.0`)
 or run the CLI without installing (`bunx @tikoci/quickchr@0.10.0 <cmd>`). Worked, runnable version:
-[`examples/grounding/`](https://github.com/tikoci/quickchr/tree/main/examples/grounding).
+[`examples/grounding/`](https://github.com/tikoci/quickchr/tree/v0.10.0/examples/grounding).
 Minimal boot-and-read smoke test:
-[`examples/quickstart/`](https://github.com/tikoci/quickchr/tree/main/examples/quickstart).
+[`examples/quickstart/`](https://github.com/tikoci/quickchr/tree/v0.10.0/examples/quickstart).
 All examples are runnable `bun run` scripts (`grounding/` is the one `bun:test`); the
 full set + coverage map is in
-[`examples/COVERAGE.md`](https://github.com/tikoci/quickchr/tree/main/examples/COVERAGE.md).
+[`examples/COVERAGE.md`](https://github.com/tikoci/quickchr/tree/v0.10.0/examples/COVERAGE.md).
 
 > **Tip — re-run safety.** Give each run a unique machine name and assert on
 > values carrying a per-run nonce, so a stale machine from an interrupted run can't
@@ -65,9 +65,9 @@ full set + coverage map is in
 ## Key entry points
 
 Pointers, not duplicated signatures — the authoritative, versioned reference is the
-quickchr [`MANUAL.md`](https://github.com/tikoci/quickchr/blob/main/MANUAL.md) and
+quickchr [`MANUAL.md`](https://github.com/tikoci/quickchr/blob/v0.10.0/MANUAL.md) and
 the JSDoc in
-[`src/lib/types.ts`](https://github.com/tikoci/quickchr/blob/main/src/lib/types.ts).
+[`src/lib/types.ts`](https://github.com/tikoci/quickchr/blob/v0.10.0/src/lib/types.ts).
 See also [`references/quickchr-api.md`](./references/quickchr-api.md) in this skill.
 
 | Need | Surface |
@@ -99,7 +99,7 @@ Shell-first agents (terminal, forum answers): the **routeros-tikoci-quickchr-cli
 skill owns the CLI lifecycle (`add`, `start`, `networks`, `cache`)
 and the `centrs --quickchr` driving pattern — this skill does not repeat
 it. Library dependency patterns (npm / `file:` / `bun link`):
-[`examples/README.md`](https://github.com/tikoci/quickchr/blob/main/examples/README.md).
+[`examples/README.md`](https://github.com/tikoci/quickchr/blob/v0.10.0/examples/README.md).
 CLI without installing: `bunx @tikoci/quickchr@0.10.0 <cmd>`.
 
 ## Networking — which mechanism for which traffic
@@ -107,7 +107,7 @@ CLI without installing: `bunx @tikoci/quickchr@0.10.0 <cmd>`.
 The default `user` (SLIRP) NIC handles management (REST/SSH/WinBox via host-port
 forward) and is all most grounding needs. Reach past it only for these shapes
 (full by-goal guide:
-[`docs/networking-recipes.md`](https://github.com/tikoci/quickchr/blob/main/docs/networking-recipes.md)):
+[`docs/networking-recipes.md`](https://github.com/tikoci/quickchr/blob/v0.10.0/docs/networking-recipes.md)):
 
 | You want… | Direction | Mechanism |
 |---|---|---|
@@ -115,7 +115,7 @@ forward) and is all most grounding needs. Reach past it only for these shapes
 | Reach a guest service on many/dynamic ports (e.g. btest data ports) | host → guest | `hostfwd` **range** (`--forward name:9200-9210:2000-2010/udp`) |
 | Receive UDP the **guest sends** (syslog, NetFlow, TZSP, a server replying) | guest → host | guest sends to gateway `10.0.2.2:<port>`; host binds an **unconnected** socket — **no forward**. `receivePorts` / `--receive` reserves the port per machine (0.7.0+) |
 | Receive guest **L2 frames / broadcasts** (MNDP, MAC-Telnet, raw Ethernet) | guest ↔ host | `socket-connect` L2 NIC (host runs a TCP server) |
-| L2 link between two VMs | VM ↔ VM | `socket::<name>` named socket (default `dgram` unix pair, `listen-connect` on Windows; **either machine may start first**; `--mode mcast` is UDP multicast, Linux only — see gotchas) or an explicit `socket:listen:`/`socket:connect:` pair (listener starts first; it binds `127.0.0.1` since 0.8.0) |
+| L2 link between two VMs | VM ↔ VM | `socket::<name>` named socket (default `dgram` unix pair, where **either machine may start first**; `listen-connect` on Windows, either order on QEMU 8.0+ and listener first on older or unreadable QEMU; `--mode mcast` is UDP multicast, Linux only — see gotchas) or an explicit `socket:listen:`/`socket:connect:` pair (listener starts first; it binds `127.0.0.1` since 0.8.0) |
 | Real LAN presence / DHCP from the host | full L3 | `shared` or `bridged:<iface>` (macOS without root: `quickchr networks create <net>` once per network, a sudo step, QEMU 7.2+). Since 0.10.0 it gets a DHCP client and the default route at first boot |
 
 Two non-obvious points worth keeping:
@@ -126,16 +126,17 @@ Two non-obvious points worth keeping:
   SLIRP relays it from a rewritten source (`127.0.0.1:<ephemeral>`), so a
   `connect()`-ed socket filters it out. `instance.hostGatewayIp` (`10.0.2.2`) and
   `instance.captureInterface` (`lo0`/`any`) expose the constants. Runnable:
-  [`examples/udp-gateway/`](https://github.com/tikoci/quickchr/tree/main/examples/udp-gateway).
+  [`examples/udp-gateway/`](https://github.com/tikoci/quickchr/tree/v0.10.0/examples/udp-gateway).
 - **`user` terminates Layer 2.** For MNDP/MAC-Telnet/broadcasts, add a
   `socket-connect` NIC — the host runs a TCP server, QEMU streams length-prefixed
   guest frames to it (rootless, loopback-only, cross-platform). Recipe + wire
-  detail: [`docs/mndp.md`](https://github.com/tikoci/quickchr/blob/main/docs/mndp.md);
-  [`examples/mndp/`](https://github.com/tikoci/quickchr/tree/main/examples/mndp).
+  detail: [`docs/mndp.md`](https://github.com/tikoci/quickchr/blob/v0.10.0/docs/mndp.md);
+  [`examples/mndp/`](https://github.com/tikoci/quickchr/tree/v0.10.0/examples/mndp).
   Keep `user` **first** (ether1) in any multi-NIC config. quickchr reaches
   the guest through it: readiness, provisioning and every forward use the
-  guest's `10.0.2.15`. Since 0.10.0 a `user` NIC listed later is refused
-  when the start waits for the boot. `networks` *replaces* the default
+  guest's `10.0.2.15`. Since 0.10.0 a first boot that waits (also the
+  first boot after `clean()`) refuses a `user` NIC listed later; a booted
+  machine is not checked. `networks` *replaces* the default
   NIC, so list `"user"` yourself: since 0.6.0 a waiting, non-provisioning
   `start()` with no `user` NIC is refused with `INVALID_NETWORK` before
   anything downloads (`wait: false` boots it without waiting).
@@ -144,7 +145,10 @@ Two non-obvious points worth keeping:
   (0.7.0+), not the default one.[^nic]
 
 **First-boot NIC setup (0.10.0).** On a new machine with `user` first,
-quickchr configures more NICs at first boot, over REST:
+quickchr configures more NICs at first boot, over REST. It needs RouterOS
+7.20.8+: an older guest skips the automatic clients with a warning, and
+refuses an explicit client option or `address` with
+`PROVISIONING_VERSION_UNSUPPORTED`.
 
 - **A DHCP client on each real NIC** (`shared`, `bridged`, `vmnet-*`), at
   route distance 1, 2, … in NIC order, and `ether1`'s client moves to
@@ -154,7 +158,8 @@ quickchr configures more NICs at first boot, over REST:
   user-only routing takes it on **every** real NIC; `dhcp: true` gives a `socket` or
   `tap` NIC a client too; `routeDistance` and `defaultRoute` set the rest.
   `start()` polls about 10 s for the lease and does not fail without one.
-- **`address: "10.58.0.1/24"`** adds a static `/ip/address` (no route) and
+- **`address: "10.58.0.1/24"`** adds a static `/ip/address` and its connected subnet (no default route
+  or gateway), and
   turns that NIC's DHCP client off. It is refused on `user` and inside
   `10.0.2.0/24`.
 
@@ -170,7 +175,8 @@ LAN is the default route (quickchr#436).[^dhcp-plan]
 ## Lab controls (0.8.0+)
 
 For fault tests on a running machine, without RouterOS config changes or a
-QEMU restart. `examples/mlag` is the worked consumer of all of them.
+QEMU restart. `examples/mlag` uses pause, continue, reset, link state and frame drops,
+with optional capture from boot.
 
 | Call | Effect |
 |---|---|
@@ -201,12 +207,12 @@ Bun.spawn(["my-tool"], { env: { ...process.env, ...env } });
 header) — base64-encode for HTTP Basic: `Authorization: Basic ${btoa(env.BASICAUTH)}`.
 `URLBASE` already includes the `/rest` base. `descriptor()` gives the same surface
 as a structured record: `services` (`rest-api`, `native-api`, `ssh`, each
-with `url`/`port` and `auth`, where `auth.basic` is the raw pair and
-`auth.header` the encoded header), `customForwards`, `status` and
+with `url`/`port` and its own `auth`; for REST, `auth.basic` is the raw
+pair and `auth.header` the encoded header), `customForwards`, `status` and
 `version`. **Both are
 secret-bearing** — pass via env, don't log. Always check a machine is `running`
 before using stored ports. Runnable:
-[`examples/harness/`](https://github.com/tikoci/quickchr/tree/main/examples/harness).
+[`examples/harness/`](https://github.com/tikoci/quickchr/tree/v0.10.0/examples/harness).
 
 ## Running several CHRs at once
 
@@ -235,7 +241,7 @@ Once created, machines can run side by side.
 The pattern for a project that boots CHRs from its own `bun:test`
 integration tests. quickchr's MANUAL has the full example and the timeout
 arithmetic:
-[Using quickchr in another project's tests](https://github.com/tikoci/quickchr/blob/main/MANUAL.md#using-quickchr-in-another-projects-tests).
+[Using quickchr in another project's tests](https://github.com/tikoci/quickchr/blob/v0.10.0/MANUAL.md#using-quickchr-in-another-projects-tests).
 centrs's own integration tests work this way.[^tests]
 
 - **Download first, outside every test timeout.** Call `cacheAdd()` in a
@@ -356,11 +362,11 @@ centrs's own integration tests work this way.[^tests]
 
 ## Authoritative docs & related skills
 
-- quickchr repo: [README](https://github.com/tikoci/quickchr/blob/main/README.md) ·
-  [MANUAL](https://github.com/tikoci/quickchr/blob/main/MANUAL.md) ·
-  [DESIGN](https://github.com/tikoci/quickchr/blob/main/DESIGN.md) ·
-  [docs/](https://github.com/tikoci/quickchr/tree/main/docs) ·
-  [examples/](https://github.com/tikoci/quickchr/tree/main/examples)
+- quickchr repo: [README](https://github.com/tikoci/quickchr/blob/v0.10.0/README.md) ·
+  [MANUAL](https://github.com/tikoci/quickchr/blob/v0.10.0/MANUAL.md) ·
+  [DESIGN](https://github.com/tikoci/quickchr/blob/v0.10.0/DESIGN.md) ·
+  [docs/](https://github.com/tikoci/quickchr/tree/v0.10.0/docs) ·
+  [examples/](https://github.com/tikoci/quickchr/tree/v0.10.0/examples)
 - [`references/quickchr-api.md`](./references/quickchr-api.md) — fuller API map
   (start options, `ChrInstance` methods/properties, port layout, error codes).
 - **routeros-qemu-chr** — raw QEMU/CHR boot internals (VirtIO, UEFI/SeaBIOS,
@@ -393,7 +399,7 @@ centrs's own integration tests work this way.[^tests]
     the cause: the port block is chosen before any lock is taken.
 [^ground-lock]: [tikoci/quickchr#190](https://github.com/tikoci/quickchr/pull/190),
     which closes #140, #180 and #181, released in 0.5.0. quickchr's
-    [`MANUAL.md`](https://github.com/tikoci/quickchr/blob/main/MANUAL.md#static-methods-on-quickchr)
+    [`MANUAL.md`](https://github.com/tikoci/quickchr/blob/v0.10.0/MANUAL.md#static-methods-on-quickchr)
     (**Concurrency**) states the guarantee. It is covered by quickchr's
     `test/unit/machine-lock-concurrency.test.ts` (one `Promise.all` of
     four creations, and three processes started at the same instant, get
