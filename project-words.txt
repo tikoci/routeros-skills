@@ -17,6 +17,7 @@ apptraffic
 ATA
 autologin
 backgrounding
+Backpressure
 BASICAUTH
 BEGINAUTH
 BFD
@@ -80,6 +81,7 @@ DSR
 dstnat
 DSV
 DTB
+EADDRNOTAVAIL
 ecam
 ECONNRESET
 Ecsrp
@@ -122,6 +124,7 @@ haakonnessjoen
 Hac
 healthcheck
 HMAC
+HMP
 hostfwd
 hotplug
 hotspot
@@ -160,6 +163,7 @@ larsa
 lastuser
 LDP
 LHG
+libpcap
 licences
 LLDP
 LLM
@@ -194,6 +198,7 @@ misattributed
 misparses
 mke
 mktemp
+mktime
 mkvlan
 MLAG
 MMIO
@@ -218,6 +223,8 @@ nas
 neoverse
 netdev
 netdevs
+netem
+netfilters
 netflow
 netinstall
 netinstalled
@@ -248,6 +255,7 @@ opkg
 Opti
 OSPF
 OTP
+outdev
 OVMF
 OVPN
 paravirt
@@ -301,6 +309,7 @@ qos
 quickchr
 quickchr's
 radvert
+ramblock
 RAML
 readconfig
 recvd
@@ -320,6 +329,7 @@ rextended
 rlogin
 rmvlan
 rndnum
+romfile
 romon
 rootfs
 ROSVER
@@ -331,6 +341,7 @@ rsc
 rssi
 rstatus
 rstp
+RTC
 rtt
 sameorigin
 sandboxed
@@ -347,6 +358,8 @@ SESSIONSTART
 setsid
 setsockopt
 shm
+SIGCONT
+SIGSTOP
 Skillstore
 SKU
 SLIRP
@@ -440,6 +453,7 @@ worktree
 WPA
 WPS
 writability
+writev
 Wws
 XEN
 xzf
