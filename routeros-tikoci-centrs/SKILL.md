@@ -585,7 +585,7 @@ Branch on the code:
 | `routeros/unknown-path` | In 0.1.10: RouterOS refused at run time with `no such item` (a row that does not exist) or a path error such as `bad command name` | Read `error.context.detail` for which; the code splits in [0.2.0](#coming-in-020) |
 | `transport/auth-failed` | RouterOS refused the login | Check credentials |
 | `transport/edge-auth-failed` | An HTTP 401/403. Usually something in front of RouterOS (proxy, tunnel, WAF), but RouterOS itself answers 403 when REST is off for that protocol | Check the edge, and that `www`/`www-ssl` serve REST |
-| `quickchr/ssh-auth-unavailable` | The quickchr VM has no verified SSH key | Recreate it with `--secure-login`, or use REST/native API |
+| `quickchr/ssh-auth-unavailable` | The quickchr VM has no verified SSH key | On quickchr 0.10.0+, add the key in place: `quickchr set <name> --secure-login`. On older quickchr, recreate the machine with `--secure-login`, which loses its config and data. Or use REST/native API, but read the managed-login item under [Naming a router](#naming-a-router) first |
 
 Treat `validation/syntax` as a real syntax problem, and use `explain` to find it
 rather than re-quoting by guesswork — but read the device's own words first. In
