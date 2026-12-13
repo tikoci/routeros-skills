@@ -285,6 +285,13 @@ just no frames), so check a link from inside the guests before trusting it:
   `stream` listener whose bind fails (port in use) does not exit: QEMU runs on and
   segfaults when the guest first sends on that NIC. Check the port is free first, or
   watch `info network` for `error:` on 9.0+.[^tcp-pair]
+- **Give every NIC on a shared link its own MAC.** Without `mac=`, QEMU numbers MACs from
+  `52:54:00:12:34:56` within each process, so two VMs started the same way get the same
+  addresses and collide on any link between them, point-to-point or `mcast`. Set a
+  distinct locally administered unicast address on each `-device virtio-net-pci,…,mac=`
+  (`02:…`). Pick it once, when the VM is created: RouterOS ties its interfaces to their
+  MACs, and the same disk booted with a changed MAC lost its DHCP lease on `ether1`
+  (7.24.2).[^mac]
 - **`listen=` takes exactly one peer.** A third VM's TCP connect succeeds and then
   carries nothing.
 - **Two `dgram` VMs with the same `local.path`:** the second unlinks the first's socket
@@ -469,6 +476,7 @@ Use unique host ports per instance when running multiple CHRs (9180, 9181, 9182.
 
 [^tcp-pair]: quickchr `test/lab/tcp-pair-recovery/REPORT.md` (QEMU 8.2.2 and 10.2.1 on Linux, 11.1.3 on macOS, 11.1.0 on Windows) and [`qemu.instructions.md`](https://github.com/tikoci/quickchr/blob/092d1eef6c690087902abb4b39dd3a48db3b6732/.github/instructions/qemu.instructions.md) "`listen-connect` is a reconnecting `stream` pair"; the failed-bind segfault was reproduced on Linux with QEMU 11.1.2 (KVM x86_64 and TCG aarch64). The host-process listener check was run for this skill with a Python TCP listener against QEMU 11.1.2 on Linux. [tikoci/quickchr#356](https://github.com/tikoci/quickchr/issues/356), [#355](https://github.com/tikoci/quickchr/issues/355).
 [^dgram]: quickchr MANUAL §7 "Named L2 sockets" (`dgram` on macOS/Linux, QEMU 7.2+; `listen-connect` the Windows default) and [`test/lab/filter-dump/REPORT.md`](https://github.com/tikoci/quickchr/blob/092d1eef6c690087902abb4b39dd3a48db3b6732/test/lab/filter-dump/REPORT.md) "CI" (windows-latest: no AF_UNIX `SOCK_DGRAM`); the shared-`local.path` takeover is `qemu.instructions.md` "Every inter-VM L2 transport fails silently" (QEMU 11.1.1, macOS).
+[^mac]: quickchr `qemu.instructions.md` "NIC MACs Are Assigned at Creation and Never Changed" and DESIGN.md "NIC MAC Addresses — Stable Per Machine, Assigned Once" (#154; A/B on CHR 7.24.2 x86, HVF).
 [^mcast]: quickchr [DESIGN.md](https://github.com/tikoci/quickchr/blob/092d1eef6c690087902abb4b39dd3a48db3b6732/DESIGN.md) "Upstream — the macOS cause, corrected" (macOS 26.6.2, QEMU 11.1.1, CHR 7.25.2) and the loopback fix (`test/integration/mcast-loopback.test.ts`, three CHRs on `lo`); Windows: QEMU 11.1.0 on windows-latest; the six-CHR firewall case is tikoci/m2ir#5. [tikoci/quickchr#409](https://github.com/tikoci/quickchr/issues/409), [#167](https://github.com/tikoci/quickchr/issues/167).
 [^speed]: quickchr `qemu.instructions.md` "virtio-net speed and duplex" and `test/integration/nic-properties.test.ts` (RouterOS 7.25.2 and 7.26beta7). [tikoci/quickchr#335](https://github.com/tikoci/quickchr/issues/335).
 [^rom]: quickchr DESIGN.md decision 14 and `qemu.instructions.md` "NIC option ROM" (QEMU 11.1.2). [tikoci/quickchr#327](https://github.com/tikoci/quickchr/issues/327).

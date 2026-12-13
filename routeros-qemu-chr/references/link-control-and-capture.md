@@ -65,10 +65,12 @@ carrier stays up on both ends:
 ## Per-NIC capture: `filter-dump`
 
 ```sh
+umask 077                   # QEMU creates the file 0644 minus the umask
+dir=$(mktemp -d)            # private directory: the pcap holds every frame on the NIC
 TZ=UTC qemu-system-x86_64 … \
   -netdev dgram,id=net1,… \
   -device virtio-net-pci,netdev=net1,… \
-  -object filter-dump,id=cap1,netdev=net1,file=/tmp/net1.pcap
+  -object filter-dump,id=cap1,netdev=net1,file="$dir/net1.pcap"
 ```
 
 Writes every frame that crosses that netdev to a libpcap file (Ethernet). Measured on
@@ -120,7 +122,7 @@ and Windows (QEMU 11.1.0). Not checked on `tap` or `socket_vmnet`.
 | `system_reset` | Cold-boots RouterOS in the same QEMU process: same PID, every socket link kept. Ready again in 12–23 s on KVM. |
 
 - **The guest clock stops too** (KVM): uptime excludes the pause, and the clock falls behind
-  by its length until NTP corrects it. No RouterOS reboot after pauses of 20–60 s.
+  by its length until NTP corrects it. No RouterOS reboot after pauses of 20, 30, 50 or 60 s.
 - **macOS HVF, x86 (Intel Mac, QEMU 11.1.1):** the first `stop` after a boot does not
   freeze guest time. On `cont` the guest sees the whole pause at once. Pauses of 3 and 10 s
   were harmless; 20 and 30 s made the kernel fail and RouterOS reboot in the same process

@@ -97,7 +97,10 @@ follows the NIC's PCI slot, for example
 (saved without the ROM, loaded with it) works. When checking an HMP `loadvm` reply, look at
 every line: the reason comes first and the `Error:` line second. A failed `loadvm` on a
 running VM leaves it `paused (restore-vm)` (on a VM held with `-S` it stays
-`paused (prelaunch)`); `cont` it only if it was running before.[^rom-snap]
+`paused (prelaunch)`). **Don't `cont` it.** QEMU switches the disks to the snapshot and
+resets the machine before it loads the saved state, so the guest left behind is a reset
+machine with partly loaded RAM on a disk already rolled back to the snapshot. `loadvm` a
+compatible snapshot, or quit QEMU and boot again (from the rolled-back disk).[^rom-snap]
 
 The same holds for PCI addresses: QEMU identifies saved VirtIO devices by PCI path, so a
 snapshot loads only into a QEMU that places every device where it was at the save.
@@ -113,4 +116,4 @@ cp "$VARS_ORIGINAL" "$VARS_COPY"
 ```
 
 [^sun-path]: quickchr [`qemu.instructions.md`](https://github.com/tikoci/quickchr/blob/092d1eef6c690087902abb4b39dd3a48db3b6732/.github/instructions/qemu.instructions.md) "Every inter-VM L2 transport fails silently" (QEMU 11.1.1, macOS). Linux: run for this skill on QEMU 11.1.2 x86_64 with `-S` and no disk, path lengths 106–109. [tikoci/quickchr#454](https://github.com/tikoci/quickchr/issues/454).
-[^rom-snap]: quickchr DESIGN.md decision 14, `qemu.instructions.md` "NIC option ROM" and "Pausing a guest" (QEMU 11.1.2), and the `loadvm` reply fixture in `test/unit/monitor-response.test.ts`; the `-S` case was reproduced on QEMU 11.1.2 for this skill. [tikoci/quickchr#327](https://github.com/tikoci/quickchr/issues/327).
+[^rom-snap]: quickchr DESIGN.md decision 14, `qemu.instructions.md` "NIC option ROM" and "Pausing a guest" (QEMU 11.1.2), and the `loadvm` reply fixture in `test/unit/monitor-response.test.ts`; the `-S` case was reproduced on QEMU 11.1.2 for this skill. The order of the disk switch, the reset and the state load is from QEMU's `migration/savevm.c` `load_snapshot()` (master `20c0565`). [tikoci/quickchr#327](https://github.com/tikoci/quickchr/issues/327).
