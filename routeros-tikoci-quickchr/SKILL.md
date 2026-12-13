@@ -5,9 +5,13 @@ description: "Ground RouterOS config/scripts/API code against a REAL router usin
 
 # Grounding RouterOS with quickchr
 
-Pinned to **0.6.0**. 0.6.0 has breaking changes: read its
-`CHANGELOG.md` "Breaking (0.6.0)" list before upgrading from 0.5.x, and
-`[0.5.0]` through `[0.5.2]` before upgrading from 0.4.x. Where a behavior changed, this skill names the
+Pinned to **0.10.0**. Each release from 0.7.0 to 0.10.0 has a "Breaking"
+list in quickchr's `CHANGELOG.md`: read them before upgrading from 0.6.x,
+and "Breaking (0.6.0)" before upgrading from 0.5.x. The ones most likely
+to bite a library caller: provisioning renames the guest (0.7.0), the first
+port block is 8810, not 9100 (0.9.0), the OS keychain is gone (0.9.0),
+and a `user` plus `shared`/`bridged` machine makes the LAN its default
+route (0.10.0). Where a behavior changed, this skill names the
 version.[^versions]
 
 ## What this is for
@@ -45,8 +49,8 @@ await chr.remove();   // tear down
 ```
 
 `exec()` runs a CLI command (config writes, scripts) and returns `{ output, via }`;
-`rest()` does a REST call and returns parsed JSON. Install from npm (`bun add @tikoci/quickchr@0.6.0`)
-or run the CLI without installing (`bunx @tikoci/quickchr@0.6.0 <cmd>`). Worked, runnable version:
+`rest()` does a REST call and returns parsed JSON. Install from npm (`bun add @tikoci/quickchr@0.10.0`)
+or run the CLI without installing (`bunx @tikoci/quickchr@0.10.0 <cmd>`). Worked, runnable version:
 [`examples/grounding/`](https://github.com/tikoci/quickchr/tree/main/examples/grounding).
 Minimal boot-and-read smoke test:
 [`examples/quickstart/`](https://github.com/tikoci/quickchr/tree/main/examples/quickstart).
@@ -71,16 +75,21 @@ See also [`references/quickchr-api.md`](./references/quickchr-api.md) in this sk
 | Boot / create a machine | `QuickCHR.start(opts)` → REST-ready `ChrInstance` |
 | Pick RouterOS | `channel` (`stable`/`long-term`/`testing`/`development`) **or** `version` (`"7.23.1"`); if both, `version` wins (with a warning) |
 | Return before ready | `wait: false`, then `instance.waitForBoot()`; refused with provisioning options |
-| Architecture | `arch:` — `"x86"` or `"arm64"` |
-| Managed login vs open admin | `secureLogin: true` (managed user, real password, managed SSH key) / `false`. Use `true` for anything that will use SSH/SFTP, centrs over SSH included: the key is made at first boot only (see gotchas) |
-| Run a CLI command | `instance.exec(cmd, opts?)` — `opts.via` is `auto`/`rest`/`console`/`qga`. The type also lists `ssh`, but on 0.6.0 `exec()` throws `EXEC_FAILED` for it; for SSH use `centrs execute --quickchr <name> --via ssh` |
+| Architecture | `arch:` — `"x86"` or `"arm64"`; omitted, the physical host's arch (`hostChrArch()` says which) |
+| Managed login vs open admin | `secureLogin: true` (managed `quickchr` user, real password, managed SSH key) / `false`. Use `true` for anything that will use SSH/SFTP, centrs over SSH included. A machine booted without it gets the key later with `instance.setSecureLogin()` (0.10.0+; see gotchas) |
+| Guest identity | provisioning sets `/system/identity` to the machine name (0.7.0+); `identity: false` keeps it |
+| Run a CLI command | `instance.exec(cmd, opts?)` — `opts.via` is `auto`/`rest`/`console`/`qga`. The type also lists `ssh`, but `exec()` still throws `EXEC_FAILED` for it on 0.10.0; for SSH use `centrs execute --quickchr <name> --via ssh` |
 | REST call | `instance.rest(path, init?)` |
 | Move files | `instance.upload(local, remote?)` / `instance.download(remote, local)` |
 | Add a package | `packages` at first boot, or `instance.installPackage(name)` later (downloads + reboots; returns installed names) |
 | Pre-download an image | `cacheAdd({ channel \| version, arch })` — no machine |
 | Size your own timeouts | `defaultBootTimeout(arch, withPackages?, accel?)` — the per-attempt budget `start()` uses |
 | Custom port-forwards | `extraPorts` / CLI `--forward` (see Networking) |
-| Extra NICs | `networks` / CLI `--add-network` (see Networking) |
+| Receive what the guest sends | `receivePorts` / CLI `--receive`; `addReceivePort()` etc. on a running machine (0.7.0+) |
+| Extra NICs | `networks` / CLI `--add-network`, string or `NetworkInput` object with `speed`, `duplex`, `capture`, `dhcp`, `routeDistance`, `defaultRoute`, `address` (see Networking) |
+| Change a stopped machine's NICs | `instance.changeNetworks()` / `addNetwork()` / `removeNetwork()` (0.10.0+) |
+| Lab faults on a running machine | `pause()` / `continue()` / `reset()`, `link()`, `fault()` / `faults()`, `capture()` / `captureFiles()` (0.8.0+; see Lab controls) |
+| Named L2 links you own | `createNamedSocket()` / `getNamedSocket()` / `listNamedSockets()` / `removeNamedSocket()` (0.8.0+) |
 | Connection surface for a child process | `instance.subprocessEnv()` / `instance.descriptor()` |
 | Snapshots | `instance.snapshot(...)` |
 | Change device-mode after boot | `instance.setDeviceMode(opts)` (power-cycles the VM) |
@@ -91,7 +100,7 @@ skill owns the CLI lifecycle (`add`, `start`, `networks`, `cache`)
 and the `centrs --quickchr` driving pattern — this skill does not repeat
 it. Library dependency patterns (npm / `file:` / `bun link`):
 [`examples/README.md`](https://github.com/tikoci/quickchr/blob/main/examples/README.md).
-CLI without installing: `bunx @tikoci/quickchr@0.6.0 <cmd>`.
+CLI without installing: `bunx @tikoci/quickchr@0.10.0 <cmd>`.
 
 ## Networking — which mechanism for which traffic
 
@@ -104,10 +113,10 @@ forward) and is all most grounding needs. Reach past it only for these shapes
 |---|---|---|
 | Reach a guest TCP/UDP service (REST, SSH, WinBox, SNMP, container port) | host → guest | `user` NIC + `hostfwd` (`--forward` / `extraPorts`) |
 | Reach a guest service on many/dynamic ports (e.g. btest data ports) | host → guest | `hostfwd` **range** (`--forward name:9200-9210:2000-2010/udp`) |
-| Receive UDP the **guest sends** (syslog, NetFlow, TZSP, a server replying) | guest → host | guest sends to gateway `10.0.2.2:<port>`; host binds an **unconnected** socket — **no forward** |
+| Receive UDP the **guest sends** (syslog, NetFlow, TZSP, a server replying) | guest → host | guest sends to gateway `10.0.2.2:<port>`; host binds an **unconnected** socket — **no forward**. `receivePorts` / `--receive` reserves the port per machine (0.7.0+) |
 | Receive guest **L2 frames / broadcasts** (MNDP, MAC-Telnet, raw Ethernet) | guest ↔ host | `socket-connect` L2 NIC (host runs a TCP server) |
-| L2 link between two VMs | VM ↔ VM | `socket::<name>` named socket (default `dgram` unix pair, **either machine may start first**; `--mode mcast` is UDP multicast — see gotchas) or an explicit `socket:listen:`/`socket:connect:` pair (listener starts first) |
-| Real LAN presence / DHCP from the host | full L3 | `shared` or `bridged:<iface>` (macOS without root: `quickchr networks create <net>` once per network, a sudo step, QEMU 7.2+) |
+| L2 link between two VMs | VM ↔ VM | `socket::<name>` named socket (default `dgram` unix pair, **either machine may start first**; `--mode mcast` is UDP multicast, Linux only — see gotchas) or an explicit `socket:listen:`/`socket:connect:` pair (listener starts first; it binds `127.0.0.1` since 0.8.0) |
+| Real LAN presence / DHCP from the host | full L3 | `shared` or `bridged:<iface>` (macOS without root: `quickchr networks create <net>` once per network, a sudo step, QEMU 7.2+). Since 0.10.0 it gets a DHCP client and the default route at first boot |
 
 Two non-obvious points worth keeping:
 
@@ -123,13 +132,57 @@ Two non-obvious points worth keeping:
   guest frames to it (rootless, loopback-only, cross-platform). Recipe + wire
   detail: [`docs/mndp.md`](https://github.com/tikoci/quickchr/blob/main/docs/mndp.md);
   [`examples/mndp/`](https://github.com/tikoci/quickchr/tree/main/examples/mndp).
-  Keep `user` **first** (ether1) in any multi-NIC config — RouterOS only
-  auto-DHCPs ether1, and `hostfwd` needs the guest's `10.0.2.15`.
-  `networks` *replaces* the default NIC, so list `"user"` yourself: since
-  0.6.0 a waiting, non-provisioning `start()` with no `user` NIC is
-  refused with `INVALID_NETWORK` before anything downloads (`wait: false`
-  boots it without waiting). Provisioning needs a `user` NIC regardless
-  and fails with `NETWORK_UNAVAILABLE` without one.[^nic]
+  Keep `user` **first** (ether1) in any multi-NIC config. quickchr reaches
+  the guest through it: readiness, provisioning and every forward use the
+  guest's `10.0.2.15`. Since 0.10.0 a `user` NIC listed later is refused
+  when the start waits for the boot. `networks` *replaces* the default
+  NIC, so list `"user"` yourself: since 0.6.0 a waiting, non-provisioning
+  `start()` with no `user` NIC is refused with `INVALID_NETWORK` before
+  anything downloads (`wait: false` boots it without waiting).
+  Provisioning needs a `user` NIC regardless and fails with
+  `NETWORK_UNAVAILABLE` without one. `networks: []` means no NIC at all
+  (0.7.0+), not the default one.[^nic]
+
+**First-boot NIC setup (0.10.0).** On a new machine with `user` first,
+quickchr configures more NICs at first boot, over REST:
+
+- **A DHCP client on each real NIC** (`shared`, `bridged`, `vmnet-*`), at
+  route distance 1, 2, … in NIC order, and `ether1`'s client moves to
+  distance 100. The LAN becomes the default route. `dhcp: false` on a NIC
+  (`,dhcp=off`) keeps 0.9's routing; `dhcp: true` gives a `socket` or
+  `tap` NIC a client too; `routeDistance` and `defaultRoute` set the rest.
+  `start()` does not wait for the lease.
+- **`address: "10.58.0.1/24"`** adds a static `/ip/address` (no route) and
+  turns that NIC's DHCP client off. It is refused on `user` and inside
+  `10.0.2.0/24`.
+
+Either makes the first boot a provisioning run, so it also sets the
+identity, and `wait: false` or `frozen` is refused on it. The plan is fixed
+when the machine is created; `instance.changeNetworks()` on a machine that
+has never booted plans a new NIC the same way. On a booted machine it
+refuses these options and names the RouterOS commands instead. `/app`
+ports forwarded through `user` have not been checked on a machine whose
+LAN is the default route (quickchr#436).[^dhcp-plan]
+
+## Lab controls (0.8.0+)
+
+For fault tests on a running machine, without RouterOS config changes or a
+QEMU restart. `examples/mlag` is the worked consumer of all of them.
+
+| Call | Effect |
+|---|---|
+| `pause()` / `continue()` | QEMU `stop`/`cont`: the guest hangs with every NIC's carrier up, like a hung switch. `rest()`, `exec()` and `qga()` fail at once with `MACHINE_PAUSED` until `continue()` |
+| `reset()` | `system_reset`: RouterOS cold-boots in the same QEMU process, sockets kept; resolves REST-ready |
+| `link("ether2", "down")` | drops carrier on **this machine's** NIC only (`set_link`); the far end of a socket link keeps carrier, so a cable pull is a call on both machines |
+| `fault("ether2", { drop: "egress" })` | drops every frame one way (or `both`) while both ends stay `running=yes`, like a half-failed optic. `null` clears; `faults()` reads them back |
+| `capture()` / `captureFiles()` | per-NIC pcap through QEMU `filter-dump`, one file per QEMU start. The NIC needs `capture` set at creation (`"on"` or paused `"off"`); `capture()` only switches that filter, and is refused on a NIC without one |
+
+Ports are named `etherN` in NIC order, even after the guest renames them.
+`link()` and `fault()` are runtime only: a new QEMU launch brings every NIC
+up with no fault. On macOS/HVF x86, the first pause after a boot of 20 s or
+more makes the guest reboot on `continue()` (quickchr#377). LACP bond
+members need `speed` and `duplex` on the NIC, or RouterOS gives them LACP
+key 0.[^lab]
 
 ## Driving an external tool against a live CHR
 
@@ -188,14 +241,14 @@ centrs's own integration tests work this way.[^tests]
   claims a new name under the same locks and returns the handle. On a
   first-boot timeout quickchr normally stops and removes the machine it
   just made; if that cleanup fails, or `QUICKCHR_PRESERVE_ON_FAILURE=1`
-  is set, the printed name and the failure report find what was kept. On 0.6.0, `start()` on a
-  machine `add()` made also ignores `timeoutExtra` (fixed after 0.6.0,
-  quickchr#291).
+  is set, the printed name and the failure report find what was kept.
+  (On 0.6.0 and earlier, `start()` on a machine `add()` made also ignored
+  `timeoutExtra`; fixed in 0.7.0, quickchr#291.)
 - **Keep stdout the test's own.** Send `onProgress` to stderr, pass it
   to `start()`, and pass `logger: createLogger(onProgress)` to
   `cacheAdd()`. In the warm-cache background recipe that left no quickchr
-  output on stdout. `add()` does not forward the image logger on 0.6.0
-  and prints its image line anyway (quickchr#290).
+  output on stdout. (On 0.6.0 and earlier, `add()` printed its image line
+  to stdout anyway; fixed in 0.7.0, quickchr#290.)
 - **The hook timeout must outlive quickchr's own waits**, so a slow boot
   ends in quickchr's `BOOT_TIMEOUT` report instead of the runner cutting it
   off. For a start **without provisioning** (the MANUAL's recipe), start
@@ -209,11 +262,14 @@ centrs's own integration tests work this way.[^tests]
 - **Print the machine name** (to stderr) before `start()`, so a killed run
   says what it left behind, and **`remove()` in `afterAll`**.
 - **In CI, give the run its own `QUICKCHR_DATA_DIR`** (an absolute path in
-  the runner's temp directory; 0.6.0 refuses a relative one) and cache
-  `<data dir>/cache` between runs.
-- **Pass `arch` explicitly.** The default is the Bun process's
-  architecture, which is `x86` for an x64 Bun under Rosetta on Apple
-  Silicon (quickchr#293).
+  the runner's temp directory; a relative one is refused since 0.6.0) and
+  cache `<data dir>/cache` between runs. Read ports from the instance,
+  never a fixed number: the first machine got 9100 before 0.9.0 and gets
+  8810 now.
+- **Pass `arch` when the test depends on it.** Omitted, it is the physical
+  host's arch since 0.7.0, also for an x64 Bun under Rosetta on Apple
+  Silicon (before 0.7.0 that picked x86, quickchr#293). `hostChrArch()`
+  returns the default.
 
 ## Grounding gotchas & known limitations
 
@@ -227,19 +283,36 @@ centrs's own integration tests work this way.[^tests]
   names the route that still works (`setDeviceMode()`,
   `installPackage()`, or `clean()` and start again). (On 0.4.8 they
   were silently dropped.)[^window]
-- **The managed SSH key is first-boot only.** `secureLogin: true` (without
-  `user`) on the first boot is the only way a machine gets the
-  batch-verified key that `descriptor()` advertises and centrs needs for
-  every SSH/SFTP path. Leave `user` out, and before connecting check that
-  `descriptor()` lists `private-key` in `services.ssh.auth.batchModes`,
-  which quickchr does only after verifying the key. A machine booted
-  without it gets no key later (adding one is quickchr#280); on a
-  disposable VM, `clean()` erases the guest disks and reopens first-boot
-  provisioning (quickchr#253).[^secure-login]
+- **The managed SSH key.** centrs needs the batch-verified key that
+  `descriptor()` advertises for every SSH/SFTP path. A machine gets it
+  from `secureLogin: true` at first boot, or, since 0.10.0, from
+  `instance.setSecureLogin()` on a running machine, which adds the
+  `quickchr` user and key without recreating anything (and is safe to run
+  again). With `user` at first boot, 0.10.0 creates both users and stores
+  `quickchr` as the login; before 0.10.0 `secureLogin` was silently
+  ignored next to `user`. Before connecting, check that `descriptor()`
+  lists `private-key` in `services.ssh.auth.batchModes`, which quickchr
+  does only after verifying the key.[^secure-login]
+- **Published centrs 0.1.10 and a managed login.** centrs 0.1.10 uses its
+  own nested quickchr 0.5.x, which cannot find the login quickchr 0.8+
+  stores, so on a `secureLogin` machine its REST and native API fail
+  `quickchr/unsupported-via` while SSH works. See the
+  **routeros-tikoci-centrs** skill for the workaround until a centrs
+  release accepts quickchr 0.10.
+- **Provisioning renames the guest.** Since 0.7.0 any provisioning run
+  (packages, device-mode, license, users, `secureLogin`, the 0.10.0 DHCP
+  plan or `address`) also sets `/system/identity` to the machine name.
+  Pass `identity: false` to keep it. A boot-only start and
+  `setSecureLogin()` leave the identity alone.
 - **A machine whose QEMU another user owns** (one started with `sudo`) is
   refused by `stop()`, `shutdown()`, `remove()` and `clean()` with
   `PERMISSION_DENIED` since 0.6.0. Run them as that user against the same
   data dir.
+- **Teardown can fail now.** `remove()` refuses with `MACHINE_RUNNING`
+  while the directory's QEMU is alive (0.7.0), and `stop()`, `remove()`,
+  `clean()` and `shutdown()` throw `PROCESS_FAILED` when QEMU survives
+  SIGKILL (0.9.0), where they used to report success. An `afterAll` that
+  must not throw should catch and log it.
 - **`BOOT_TIMEOUT` on a restart:** 0.5.0 preserves a machine that
   booted before. A machine created by
   the same call is still removed, and one `add()` created that never
@@ -248,14 +321,17 @@ centrs's own integration tests work this way.[^tests]
   configured.[^boot-timeout]
 - **QGA (`--via=qga`) needs KVM** — RouterOS only starts the guest agent under a
   KVM hypervisor, so it's unavailable under HVF (macOS) and TCG. Use REST/exec.
-- **`socket-mcast` fails silently on macOS and in restricted Linux** (QEMU
-  sets only `SO_REUSEADDR`, which BSD/macOS reject for sharing — and
-  seccomp-filtered sandboxes refuse the `sendto()` while the group join
-  succeeds). It is also **not host-confined** (no `localaddr=`, so the
-  group rides the default multicast interface). Prefer `dgram` (the
-  default) or `socket:listen:`/`socket:connect:` for two machines; use
-  `mcast` only for N-way with a group of your own. Shell-first agents:
-  see the **routeros-tikoci-quickchr-cli** skill for the CLI lifecycle.
+- **`socket-mcast` works on Linux only.** Since 0.9.0 quickchr passes
+  `localaddr=127.0.0.1`, so the group is joined and sent on loopback, not
+  the LAN NIC, and a Linux host firewall no longer drops it. A host-side
+  listener must join on `127.0.0.1` too. It still fails silently in
+  seccomp-filtered sandboxes (the `sendto()` is refused while the join
+  succeeds). On macOS it carries no frames at all (QEMU's socket can't
+  send there; quickchr warns), and on Windows it is refused with
+  `INVALID_NETWORK`. Prefer `dgram` (the default) or
+  `socket:listen:`/`socket:connect:` for two machines; use `mcast` only
+  for N-way. Shell-first agents: see the **routeros-tikoci-quickchr-cli**
+  skill for the CLI lifecycle.
 - **Cross-arch TCG x86-on-arm64 is not viable** (x86 I/O emulation is too slow);
   aarch64-on-x86 is fine. KVM/HVF require host/guest arch match.
 - **Free CHR is rate-limited to 1 Mbps** — fine for config/API grounding, not
@@ -283,8 +359,9 @@ centrs's own integration tests work this way.[^tests]
   (the gateway-UDP and `socket-connect` recipes above feed these).
 
 [^versions]: quickchr
-    [`CHANGELOG.md`](https://github.com/tikoci/quickchr/blob/v0.6.0/CHANGELOG.md)
-    `[0.5.0]` through `[0.6.0]`;
+    [`CHANGELOG.md`](https://github.com/tikoci/quickchr/blob/v0.10.0/CHANGELOG.md)
+    `[0.5.0]` through `[0.10.0]`;
+    [0.10.0 package review](../routeros-tikoci-quickchr-cli/references/cli-grounding.md#quickchr-0100-package-review),
     [0.6.0 package review](../routeros-tikoci-quickchr-cli/references/cli-grounding.md#quickchr-060-package-review)
     and, before it, the
     [0.5.2 package review](../routeros-tikoci-quickchr-cli/references/cli-grounding.md#quickchr-052-package-review). The 0.5.0 behavior here was re-run against the published
@@ -314,7 +391,22 @@ centrs's own integration tests work this way.[^tests]
 [^nic]: quickchr CHANGELOG `[0.6.0]` Breaking and Fixed (#268); the
     refusal was reproduced against the published 0.6.0 package in
     `routeros-tikoci-quickchr-cli/references/cli-grounding.md`
-    §quickchr 0.6.0 package review.
+    §quickchr 0.6.0 package review. `networks: []` is CHANGELOG `[0.7.0]`
+    (#287), and the `user`-not-first refusal is `[0.10.0]` (#258); neither
+    was re-run.
+[^dhcp-plan]: quickchr CHANGELOG `[0.10.0]` (#258, #448, #408) and MANUAL
+    §7 "DHCP clients and the default route", "Static addresses" and
+    "Changing a machine's NICs". Run through the CLI on the published
+    0.10.0 package with a `socket` NIC given `dhcp=on` in place of a real
+    LAN, `address=` and `set --add-network` before and after a first boot
+    ([0.10.0 package review](../routeros-tikoci-quickchr-cli/references/cli-grounding.md#quickchr-0100-package-review)).
+    A `shared`/`bridged` NIC was not used.
+[^lab]: quickchr CHANGELOG `[0.8.0]` (#375, #334, #369, #338, #335) and
+    MANUAL §7 "Link state", "Faults that keep carrier" and "Packet
+    capture". `pause`/`continue`/`reset`, `--link` and `--fault` were run
+    through the CLI on 0.10.0
+    ([0.10.0 package review](../routeros-tikoci-quickchr-cli/references/cli-grounding.md#quickchr-0100-package-review));
+    the library calls and capture were not.
 [^tests]: quickchr MANUAL.md §4 "Using quickchr in another project's
     tests" (tikoci/quickchr#296, merged in #297). The MANUAL's example ran
     as a `bun:test` against the published 0.6.0 package: one pass in 22 s,
@@ -326,7 +418,11 @@ centrs's own integration tests work this way.[^tests]
     `waitForBoot` and `waitForDeviceModeApi`, each with its own
     `defaultBootTimeout`. Not forced live.
 [^secure-login]: quickchr MANUAL.md `StartOptions` (`secureLogin` row,
-    #253). On 0.6.0 a `--secure-login` machine's `inspect --json` listed
-    `batchModes: ["private-key"]`, and `centrs execute --via ssh` reached it
-    (`routeros-tikoci-quickchr-cli/references/cli-grounding.md`
-    §quickchr 0.6.0 package review).
+    #253) and CHANGELOG `[0.10.0]` (#280). On 0.6.0 a `--secure-login`
+    machine's `inspect --json` listed `batchModes: ["private-key"]`, and
+    `centrs execute --via ssh` reached it. On 0.10.0, `quickchr set
+    <name> --secure-login` (the CLI form of `setSecureLogin()`) gave a
+    machine booted without it the same result in about 15 s, and a second
+    run only re-checked
+    ([0.10.0 package review](../routeros-tikoci-quickchr-cli/references/cli-grounding.md#quickchr-0100-package-review)).
+    The `user` + `secureLogin` case is from the CHANGELOG, not re-run.

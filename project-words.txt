@@ -23,6 +23,7 @@ BFD
 blackhole
 BLE
 BOOTX
+borderless
 BPDUs
 browsable
 BSR
@@ -141,6 +142,8 @@ INSPECTFILE
 Interworking
 inverterscout
 ipc
+ipfix
+ipxe
 iscsi
 jsproxy
 katex
@@ -151,6 +154,7 @@ Keymat
 keypair
 killpg
 KVM
+LACP
 languagetool
 larsa
 lastuser
@@ -214,6 +218,7 @@ nas
 neoverse
 netdev
 netdevs
+netflow
 netinstall
 netinstalled
 netinstaller
@@ -287,6 +292,7 @@ PTR
 ptype
 putmessage
 pvid
+PXE
 pytier
 PWR
 QCOW
