@@ -125,7 +125,7 @@ quickchr remove lab-a
   Disks and credentials survive either way.[^shutdown]
 - **`start --all`** starts every stopped machine in the background. It
   accepts only `--no-wait`, `--bg`/`--background`, `--accel`,
-  `--timeout-extra` and `--[no-]secure-login`; any other option fails
+  `--timeout-extra`, `--[no-]secure-login` and `--no-identity`; any other option fails
   with `INVALID_ARGUMENT` rather than being silently dropped (0.5.0+).
   Start a machine by name to pass anything else.[^start-all]
 - **Version selection**: `--version 7.24.4` pins; `--channel
@@ -534,8 +534,9 @@ only, never credentials. The first `start` applies it with explicit
 `~/.config/quickchr/com.quickchr.mikrotik-web.json`, in that order, and
 refuses before booting when none is found. Each source counts only as a
 complete pair: an explicit half (one flag) is completed only from the env
-vars, else refused (0.8.0), and a lone env var is ignored in favor of the
-saved file. Since 0.9.0 quickchr never touches the OS keychain, and
+vars, else refused (0.8.0). A lone plain env var is ignored in favor of
+the saved file, but a lone `_FILE` var is refused (`INVALID_ARGUMENT`), as
+is setting both a var and its `_FILE` form. Since 0.9.0 quickchr never touches the OS keychain, and
 credentials an older version saved there are not migrated. MANUAL.md
 "Moving off the OS keychain" has the steps. In short, `quickchr set <name>
 --license --level <level>` on a terminal, against a running machine,
@@ -783,7 +784,8 @@ not have, and times out. Use 7.x there, or upgrade.
     forced on 7.x.
 [^start-all]: quickchr MANUAL.md `start` (`--all` row); CHANGELOG
     `[0.5.0]`; the `batchFlags` check in `cmdStart()`,
-    `src/cli/index.ts` at `v0.5.2`. The refusal was reproduced in
+    `src/cli/index.ts` at `v0.5.2` (and at `v0.10.0` for the current
+    list, which adds `--no-identity`). The refusal was reproduced in
     `references/cli-grounding.md` §quickchr 0.5.2 package review.
 [^socket-path]: Observed on macOS while setting up the 0.5.0 re-check
     (`references/cli-grounding.md`); QEMU reports "Path must be less
