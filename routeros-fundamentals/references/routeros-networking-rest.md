@@ -49,7 +49,7 @@ Docs: [IP Addressing](https://help.mikrotik.com/docs/spaces/ROS/pages/328247/IP+
 ### List addresses
 
 ```bash
-curl -s -u admin: http://127.0.0.1:9100/rest/ip/address
+curl -s -u admin: http://127.0.0.1:8810/rest/ip/address
 ```
 
 Expected response:
@@ -72,7 +72,7 @@ Expected response:
 ### Add an address (PUT = create)
 
 ```bash
-curl -s -u admin: http://127.0.0.1:9100/rest/ip/address \
+curl -s -u admin: http://127.0.0.1:8810/rest/ip/address \
   -X PUT -H "Content-Type: application/json" \
   -d '{"address":"10.0.0.1/24","interface":"ether2"}'
 ```
@@ -88,7 +88,7 @@ Response (returns the new `.id`):
 ### Modify an address (PATCH)
 
 ```bash
-curl -s -u admin: http://127.0.0.1:9100/rest/ip/address/*2 \
+curl -s -u admin: http://127.0.0.1:8810/rest/ip/address/*2 \
   -X PATCH -H "Content-Type: application/json" \
   -d '{"address":"10.0.0.2/24"}'
 ```
@@ -98,7 +98,7 @@ Response: `[]` (empty array = success)
 ### Remove an address (DELETE)
 
 ```bash
-curl -s -u admin: http://127.0.0.1:9100/rest/ip/address/*2 \
+curl -s -u admin: http://127.0.0.1:8810/rest/ip/address/*2 \
   -X DELETE
 ```
 
@@ -108,13 +108,13 @@ Response: `[]`
 
 ```bash
 # Only addresses on ether1
-curl -s -u admin: 'http://127.0.0.1:9100/rest/ip/address?interface=ether1'
+curl -s -u admin: 'http://127.0.0.1:8810/rest/ip/address?interface=ether1'
 
 # Exclude dynamic addresses
-curl -s -u admin: 'http://127.0.0.1:9100/rest/ip/address?dynamic=false'
+curl -s -u admin: 'http://127.0.0.1:8810/rest/ip/address?dynamic=false'
 
 # Select specific fields
-curl -s -u admin: 'http://127.0.0.1:9100/rest/ip/address?.proplist=address,interface'
+curl -s -u admin: 'http://127.0.0.1:8810/rest/ip/address?.proplist=address,interface'
 ```
 
 ### Gotchas
@@ -149,7 +149,7 @@ Read-only fields in GET: `dynamic`, `active`, `connect`, `static`, `immediate-gw
 ### List routes
 
 ```bash
-curl -s -u admin: http://127.0.0.1:9100/rest/ip/route
+curl -s -u admin: http://127.0.0.1:8810/rest/ip/route
 ```
 
 Expected response (mix of static and dynamic):
@@ -183,7 +183,7 @@ Expected response (mix of static and dynamic):
 ### Add a static route
 
 ```bash
-curl -s -u admin: http://127.0.0.1:9100/rest/ip/route \
+curl -s -u admin: http://127.0.0.1:8810/rest/ip/route \
   -X PUT -H "Content-Type: application/json" \
   -d '{"dst-address":"10.10.0.0/16","gateway":"192.168.1.1","distance":"10"}'
 ```
@@ -191,7 +191,7 @@ curl -s -u admin: http://127.0.0.1:9100/rest/ip/route \
 ### Add a default route
 
 ```bash
-curl -s -u admin: http://127.0.0.1:9100/rest/ip/route \
+curl -s -u admin: http://127.0.0.1:8810/rest/ip/route \
   -X PUT -H "Content-Type: application/json" \
   -d '{"dst-address":"0.0.0.0/0","gateway":"10.0.0.1"}'
 ```
@@ -200,12 +200,12 @@ curl -s -u admin: http://127.0.0.1:9100/rest/ip/route \
 
 ```bash
 # Change gateway
-curl -s -u admin: http://127.0.0.1:9100/rest/ip/route/*4 \
+curl -s -u admin: http://127.0.0.1:8810/rest/ip/route/*4 \
   -X PATCH -H "Content-Type: application/json" \
   -d '{"gateway":"10.0.0.254"}'
 
 # Remove
-curl -s -u admin: http://127.0.0.1:9100/rest/ip/route/*4 -X DELETE
+curl -s -u admin: http://127.0.0.1:8810/rest/ip/route/*4 -X DELETE
 ```
 
 ### Route Types
@@ -246,7 +246,7 @@ Read-only: `address`, `gateway`, `status`, `dhcp-server`, `primary-dns`, `second
 ### Add DHCP client on an interface
 
 ```bash
-curl -s -u admin: http://127.0.0.1:9100/rest/ip/dhcp-client \
+curl -s -u admin: http://127.0.0.1:8810/rest/ip/dhcp-client \
   -X PUT -H "Content-Type: application/json" \
   -d '{"interface":"ether1","disabled":"no"}'
 ```
@@ -258,7 +258,7 @@ Response: `{"ret":"*1"}`
 ### Check DHCP client status
 
 ```bash
-curl -s -u admin: http://127.0.0.1:9100/rest/ip/dhcp-client
+curl -s -u admin: http://127.0.0.1:8810/rest/ip/dhcp-client
 ```
 
 ```json
@@ -285,12 +285,12 @@ curl -s -u admin: http://127.0.0.1:9100/rest/ip/dhcp-client
 
 ```bash
 # Release lease
-curl -s -u admin: http://127.0.0.1:9100/rest/ip/dhcp-client/release \
+curl -s -u admin: http://127.0.0.1:8810/rest/ip/dhcp-client/release \
   -X POST -H "Content-Type: application/json" \
   -d '{"numbers":"*1"}'
 
 # Renew lease
-curl -s -u admin: http://127.0.0.1:9100/rest/ip/dhcp-client/renew \
+curl -s -u admin: http://127.0.0.1:8810/rest/ip/dhcp-client/renew \
   -X POST -H "Content-Type: application/json" \
   -d '{"numbers":"*1"}'
 ```
@@ -313,7 +313,7 @@ Sub-menu: `/ip/pool`
 Docs: [IP Pools](https://help.mikrotik.com/docs/spaces/ROS/pages/129531938/IP+Pools) (page 129531938)
 
 ```bash
-curl -s -u admin: http://127.0.0.1:9100/rest/ip/pool \
+curl -s -u admin: http://127.0.0.1:8810/rest/ip/pool \
   -X PUT -H "Content-Type: application/json" \
   -d '{"name":"dhcp-pool","ranges":"192.168.1.100-192.168.1.200"}'
 ```
@@ -331,7 +331,7 @@ Pool properties:
 Sub-menu: `/ip/dhcp-server/network`
 
 ```bash
-curl -s -u admin: http://127.0.0.1:9100/rest/ip/dhcp-server/network \
+curl -s -u admin: http://127.0.0.1:8810/rest/ip/dhcp-server/network \
   -X PUT -H "Content-Type: application/json" \
   -d '{"address":"192.168.1.0/24","gateway":"192.168.1.1","dns-server":"8.8.8.8,8.8.4.4"}'
 ```
@@ -350,7 +350,7 @@ Network properties:
 ### Step 3: Create the DHCP server (`/ip/dhcp-server`)
 
 ```bash
-curl -s -u admin: http://127.0.0.1:9100/rest/ip/dhcp-server \
+curl -s -u admin: http://127.0.0.1:8810/rest/ip/dhcp-server \
   -X PUT -H "Content-Type: application/json" \
   -d '{"name":"dhcp1","interface":"ether2","address-pool":"dhcp-pool","lease-time":"1h","disabled":"no"}'
 ```
@@ -370,22 +370,22 @@ Server properties:
 
 ```bash
 # Prerequisite: IP address must exist on the interface
-curl -s -u admin: http://127.0.0.1:9100/rest/ip/address \
+curl -s -u admin: http://127.0.0.1:8810/rest/ip/address \
   -X PUT -H "Content-Type: application/json" \
   -d '{"address":"192.168.1.1/24","interface":"ether2"}'
 
 # 1. Pool
-curl -s -u admin: http://127.0.0.1:9100/rest/ip/pool \
+curl -s -u admin: http://127.0.0.1:8810/rest/ip/pool \
   -X PUT -H "Content-Type: application/json" \
   -d '{"name":"dhcp-pool","ranges":"192.168.1.100-192.168.1.200"}'
 
 # 2. Network
-curl -s -u admin: http://127.0.0.1:9100/rest/ip/dhcp-server/network \
+curl -s -u admin: http://127.0.0.1:8810/rest/ip/dhcp-server/network \
   -X PUT -H "Content-Type: application/json" \
   -d '{"address":"192.168.1.0/24","gateway":"192.168.1.1","dns-server":"8.8.8.8"}'
 
 # 3. Server
-curl -s -u admin: http://127.0.0.1:9100/rest/ip/dhcp-server \
+curl -s -u admin: http://127.0.0.1:8810/rest/ip/dhcp-server \
   -X PUT -H "Content-Type: application/json" \
   -d '{"name":"dhcp1","interface":"ether2","address-pool":"dhcp-pool","lease-time":"1h","disabled":"no"}'
 ```
@@ -393,7 +393,7 @@ curl -s -u admin: http://127.0.0.1:9100/rest/ip/dhcp-server \
 ### View leases
 
 ```bash
-curl -s -u admin: http://127.0.0.1:9100/rest/ip/dhcp-server/lease
+curl -s -u admin: http://127.0.0.1:8810/rest/ip/dhcp-server/lease
 ```
 
 ### Gotchas
@@ -427,7 +427,7 @@ Docs: [DNS](https://help.mikrotik.com/docs/spaces/ROS/pages/37748767/DNS) (page 
 ### Get DNS settings
 
 ```bash
-curl -s -u admin: http://127.0.0.1:9100/rest/ip/dns
+curl -s -u admin: http://127.0.0.1:8810/rest/ip/dns
 ```
 
 ```json
@@ -453,7 +453,7 @@ curl -s -u admin: http://127.0.0.1:9100/rest/ip/dns
 ### Set DNS servers
 
 ```bash
-curl -s -u admin: http://127.0.0.1:9100/rest/ip/dns/set \
+curl -s -u admin: http://127.0.0.1:8810/rest/ip/dns/set \
   -X POST -H "Content-Type: application/json" \
   -d '{"servers":"8.8.8.8,1.1.1.1","allow-remote-requests":"yes"}'
 ```
@@ -464,13 +464,13 @@ Response: `[]` (empty array = success)
 
 ```bash
 # List cached entries
-curl -s -u admin: http://127.0.0.1:9100/rest/ip/dns/cache
+curl -s -u admin: http://127.0.0.1:8810/rest/ip/dns/cache
 
 # List ALL cached entries (including PTR)
-curl -s -u admin: http://127.0.0.1:9100/rest/ip/dns/cache/all
+curl -s -u admin: http://127.0.0.1:8810/rest/ip/dns/cache/all
 
 # Flush cache
-curl -s -u admin: http://127.0.0.1:9100/rest/ip/dns/cache/flush \
+curl -s -u admin: http://127.0.0.1:8810/rest/ip/dns/cache/flush \
   -X POST -H "Content-Type: application/json" -d '{}'
 ```
 
@@ -478,7 +478,7 @@ curl -s -u admin: http://127.0.0.1:9100/rest/ip/dns/cache/flush \
 
 ```bash
 # Add a static DNS record
-curl -s -u admin: http://127.0.0.1:9100/rest/ip/dns/static \
+curl -s -u admin: http://127.0.0.1:8810/rest/ip/dns/static \
   -X PUT -H "Content-Type: application/json" \
   -d '{"name":"myhost.local","address":"192.168.1.50"}'
 ```
@@ -500,7 +500,7 @@ Command tree: `/interface` (print, set, enable, disable, etc.)
 ### List all interfaces
 
 ```bash
-curl -s -u admin: http://127.0.0.1:9100/rest/interface
+curl -s -u admin: http://127.0.0.1:8810/rest/interface
 ```
 
 ```json
@@ -547,25 +547,25 @@ curl -s -u admin: http://127.0.0.1:9100/rest/interface
 
 ```bash
 # Only ethernet interfaces
-curl -s -u admin: 'http://127.0.0.1:9100/rest/interface?type=ether'
+curl -s -u admin: 'http://127.0.0.1:8810/rest/interface?type=ether'
 
 # Only running interfaces
-curl -s -u admin: 'http://127.0.0.1:9100/rest/interface?running=true'
+curl -s -u admin: 'http://127.0.0.1:8810/rest/interface?running=true'
 
 # Specific fields only
-curl -s -u admin: 'http://127.0.0.1:9100/rest/interface?.proplist=name,type,running'
+curl -s -u admin: 'http://127.0.0.1:8810/rest/interface?.proplist=name,type,running'
 ```
 
 ### Enable / Disable an interface
 
 ```bash
 # Disable ether2
-curl -s -u admin: http://127.0.0.1:9100/rest/interface/*2 \
+curl -s -u admin: http://127.0.0.1:8810/rest/interface/*2 \
   -X PATCH -H "Content-Type: application/json" \
   -d '{"disabled":"true"}'
 
 # Or use the command form
-curl -s -u admin: http://127.0.0.1:9100/rest/interface/disable \
+curl -s -u admin: http://127.0.0.1:8810/rest/interface/disable \
   -X POST -H "Content-Type: application/json" \
   -d '{"numbers":"*2"}'
 ```
@@ -573,7 +573,7 @@ curl -s -u admin: http://127.0.0.1:9100/rest/interface/disable \
 ### Rename an interface
 
 ```bash
-curl -s -u admin: http://127.0.0.1:9100/rest/interface/*1 \
+curl -s -u admin: http://127.0.0.1:8810/rest/interface/*1 \
   -X PATCH -H "Content-Type: application/json" \
   -d '{"name":"wan"}'
 ```
@@ -593,7 +593,7 @@ curl -s -u admin: http://127.0.0.1:9100/rest/interface/*1 \
 
 ```bash
 # Check that ether2 has an address
-curl -s -u admin: 'http://127.0.0.1:9100/rest/ip/address?interface=ether2'
+curl -s -u admin: 'http://127.0.0.1:8810/rest/ip/address?interface=ether2'
 # If empty array → add one first
 ```
 
