@@ -1,6 +1,6 @@
 ---
 name: routeros-tikoci-quickchr-cli
-description: "Answer a RouterOS question by asking RouterOS. quickchr boots a real, disposable MikroTik CHR router on the local machine under QEMU — no hardware, no cloud, gone when you remove it — and centrs drives it. Covers the shell path end to end: the add/start/stop/shutdown/remove lifecycle, getting the shell back (--no-wait; --bg does not), getting REST endpoints and credentials out of a machine, L2 links between two VMs, provisioning (device-mode) that applies at first boot and the set route after it, /app and containers on a CHR, and RouterOS 6 as a boot-only target. Pinned to quickchr 0.6.0. Use when: checking a claim or config against real RouterOS instead of guessing; needing a throwaway router for REST/CLI/API iteration; giving a shell script or CI job a router to talk to. For TypeScript harnesses that import the QuickCHR class, use routeros-tikoci-quickchr instead."
+description: "Answer a RouterOS question by asking RouterOS. quickchr boots a real, disposable MikroTik CHR router on the local machine under QEMU — no hardware, no cloud, gone when you remove it — and centrs drives it. Covers the shell path end to end: the add/start/stop/shutdown/remove lifecycle, getting the shell back (--no-wait; --bg does not), getting REST endpoints and credentials out of a machine, L2 links between two VMs, lab faults (pause, reset, link down, one-way drops), provisioning (device-mode, SSH key, NIC addresses) that applies at first boot and the set route after it, /app and containers on a CHR, and RouterOS 6 as a boot-only target. Pinned to quickchr 0.10.0. Use when: checking a claim or config against real RouterOS instead of guessing; needing a throwaway router for REST/CLI/API iteration; giving a shell script or CI job a router to talk to. For TypeScript harnesses that import the QuickCHR class, use routeros-tikoci-quickchr instead."
 ---
 
 # CHR from the shell: quickchr CLI + centrs
@@ -13,13 +13,15 @@ commands (e.g. in a `forum.mikrotik.com` reply). If you are writing a
 `bun:test` harness that imports `QuickCHR`, use the
 **routeros-tikoci-quickchr** skill instead — one scheme per task, never both.[^split]
 
-Behavior below is pinned to **0.6.0**. Install with
-`bun install -g @tikoci/quickchr@0.6.0`, or invoke
-`bunx @tikoci/quickchr@0.6.0 <command>`. Check yours with
-`quickchr --version`. 0.6.0's breaking changes are noted inline
-below. Where 0.4.8 and earlier differ in a way that can
-hurt you, the text says so inline; the rest of the version history
-lives in the footnotes.[^pin]
+Behavior below is pinned to **0.10.0**. Install with
+`bun install -g @tikoci/quickchr@0.10.0`, or invoke
+`bunx @tikoci/quickchr@0.10.0 <command>`. Check yours with
+`quickchr --version`. Breaking changes from 0.6.0 through 0.10.0 are
+noted inline below; the ones a script notices first are the port
+numbers (8810, not 9100), borderless tables, and the keychain no longer
+holding license credentials. Where an older release differs in a way
+that can hurt you, the text says so inline; the rest of the version
+history lives in the footnotes.[^pin]
 
 One limit to keep in view: a CHR booted this way runs the **free**
 license (`quickchr get <name>` shows `Level: free`), which MikroTik caps
@@ -30,14 +32,17 @@ feature.[^license]
 
 ## Host prerequisites and storage
 
-Bun **1.4.3** or newer is the documented minimum (0.5.5+); the 0.6.0
-package is tested on 1.4.4. Run `quickchr doctor` for missing
+Bun **1.4.3** or newer is the documented minimum (0.5.5+); the 0.10.0
+package pins 1.4.4 in its `.bun-version`. Run `quickchr doctor` for missing
 dependencies and install hints; it also reports the HTTPS egress proxy
 and warns when only TCG acceleration is available.[^release055] The old
 `start --install-deps` flag now errors; it never installed dependencies.
 The CLI defaults to **qcow2**, requiring `qemu-img`; the library defaults
 to **raw** unless `bootSize` implies qcow2. Extra disks also need
-`qemu-img`.[^release052]
+`qemu-img`.[^release052] Machines created on 0.9.0 or later boot without
+QEMU's iPXE ROM, so they don't need the `ipxe-qemu` package; older
+machines still do, because a snapshot taken with the ROM won't load
+without it.[^release0710]
 
 Storage admission checks the bytes the operation will write plus a
 **2 GiB reserve** on each filesystem it uses, accounting for concurrent
@@ -75,18 +80,35 @@ quickchr remove lab-a
   ("created — not waiting for RouterOS" with `--no-wait`); resuming
   an existing machine says "started". Since 0.5.4 resuming boots the
   machine's recorded version without asking the network, so it works
-  offline.[^release055] On 0.6.0, `start <existing>` ignores
-  `--timeout-extra`; it applies only when `start` creates the machine
-  (fixed after 0.6.0, quickchr#291). `quickchr continue` honors it.
+  offline.[^release055] `--timeout-extra` applies to every start since
+  0.7.0; on 0.6.0 it applied only when `start` created the machine
+  (quickchr#291).
+- **Names are case-insensitive** on every OS since 0.9.0: `start lab`
+  starts a saved `Lab`, and `add Lab` next to `lab` is refused
+  (`MACHINE_EXISTS`).
 - `exec <name> <command…>` runs one RouterOS command over REST.
-  `--via` is `auto|rest|qga` here, and **`qga` is narrower than it
-  looks**: RouterOS only starts its guest agent for an **x86** CHR
+  `exec --help` lists `--via auto|rest|qga`, and **`qga` is narrower than
+  it looks**: RouterOS only starts its guest agent for an **x86** CHR
   under **Linux KVM**. Under macOS HVF or TCG the port is presented but
-  the guest never opens it, and ARM64 CHR has no QGA at all — both time
-  out. Stay on REST unless you are on Linux/KVM with an x86 guest. (The
-  library's `ExecTransport` type also lists `ssh` and `console`; those
-  are not CLI surface.) `remove` deletes the machine. `list` shows
-  state and PIDs.[^ground-exec]
+  the x86 guest never opens it, so the exec times out; on an ARM64 CHR
+  `--via qga` fails at once with `QGA_UNSUPPORTED`. Stay on REST unless you are on Linux/KVM with an x86 guest.
+  `--via console` also works, though the help leaves it out
+  (quickchr#459): it types the command on the serial console, about 11 s
+  for a short command on KVM. Since 0.10.0 a command that opens an
+  interactive view (`monitor-traffic` without `once`, the pager) fails
+  `EXEC_FAILED`, and one that never ends (`/ping` without `count=`)
+  times out with `BOOT_TIMEOUT`. quickchr then sends Ctrl-C, and the error
+  says whether the prompt came back, didn't, or couldn't be confirmed; in
+  the run behind this skill it came back and the next exec worked. **`remove` stops a running machine and deletes it**,
+  disks included, without asking. Only for a leftover directory with no
+  readable `machine.json` does it refuse with `MACHINE_RUNNING` while that
+  directory's QEMU is alive (0.7.0+). `list` shows state and PIDs;
+  `list --stats` adds each QEMU's CPU and memory (0.9.0+).[^ground-exec]
+- **Scripts read `--json`.** Since 0.9.0 the read commands take it
+  (`list`, `get`, `disk`, `networks`, `networks sockets`, …; `logs`
+  stays plain text), and the
+  tables are borderless with upper-case headers, so a script that matched
+  the old `│` columns or `Name` headers breaks.[^release0710]
 - **`stop` is a power cut**: SIGTERM to QEMU, then SIGKILL after 5s. It
   does not ask RouterOS to shut down, so unsaved guest state can be
   lost. That is fine for a disposable lab. For a graceful exit on
@@ -95,22 +117,30 @@ quickchr remove lab-a
   (`QUICKCHR_SHUTDOWN_TIMEOUT`) for QEMU to exit, and falls back to a
   power cut it reports as "forced". On RouterOS 6 the REST request
   fails at once, so `shutdown` sits out the whole timeout and then
-  cuts power ("forced", exit 0) — use `stop` there.
+  cuts power ("forced", exit 0) — use `stop` there. Since 0.9.0, `stop`,
+  `remove`, `clean` and `shutdown` wait for QEMU to exit after the SIGKILL;
+  one still alive 5 s later fails with `PROCESS_FAILED` and a nonzero exit,
+  and the machine is not marked stopped (or removed). A script must check
+  the exit status, not assume teardown worked.
   Disks and credentials survive either way.[^shutdown]
 - **`start --all`** starts every stopped machine in the background. It
   accepts only `--no-wait`, `--bg`/`--background`, `--accel`,
-  `--timeout-extra` and `--[no-]secure-login`; any other option fails
+  `--timeout-extra`, `--[no-]secure-login` and `--no-identity`; any other option fails
   with `INVALID_ARGUMENT` rather than being silently dropped (0.5.0+).
   Start a machine by name to pass anything else.[^start-all]
 - **Version selection**: `--version 7.24.4` pins; `--channel
   stable|long-term|testing|development` resolves the newest of a
   channel. Bare `quickchr --version` prints what each channel currently
   resolves to.[^ground-channel]
-- **Ports are auto-allocated** from 9100 in per-machine blocks of ten
-  (9140, 9150, 9160 …), so machines created one after another do not
-  collide and you need no port bookkeeping. `--port-base` overrides;
-  `--forward name:host:guest/proto` adds extras, ranges
-  included.[^ground-ports]
+- **Ports are auto-allocated** in per-machine blocks of ten. Since 0.9.0
+  the first machine on an empty host gets **8810** (REST 8810, SSH 8812),
+  the next 8820, and so on through a list of IANA-unregistered ranges;
+  before 0.9.0 blocks started at 9100, and machines created then keep
+  them. Read the port from `quickchr list --json` or `inspect` rather
+  than hard-coding one. `--port-base` overrides;
+  `--forward name:host:guest/proto` adds extras, ranges included. A
+  `--forward` with no host port goes to +9 of the block, then to a second
+  block; +6..+8 are reserved on every OS.[^ground-ports]
 - **Creating several at once** (`quickchr start a & quickchr start b &`)
   is safe: concurrent creations get distinct port blocks, an
   overlapping `--port-base` is refused with `PORT_CONFLICT`, and
@@ -124,9 +154,12 @@ quickchr remove lab-a
   required. `cache key` prints `dir=/version=/arch=` for CI.[^ground-cache]
 - **Never hand-edit `machine.json`** to change networks or options — it
   breaks boot. Everything is reachable through `add` flags.[^field]
-- **Keep `QUICKCHR_DATA_DIR` short on macOS.** QEMU's monitor socket
-  lives under it, and a socket path of 104 bytes or more makes `start`
-  fail with `SPAWN_FAILED` ("UNIX socket path … is too long").[^socket-path]
+- **Keep `QUICKCHR_DATA_DIR` short.** QEMU's monitor socket and every
+  `dgram` link's sockets live under it, and macOS QEMU takes at most 103
+  bytes for a socket path. A monitor path of 104 bytes or more makes
+  `start` fail with `SPAWN_FAILED` ("UNIX socket path … is too long") on
+  macOS. Since 0.10.0 a `dgram` link path of 104 bytes or more is refused
+  when the link is created, on every host, Linux included.[^socket-path]
 
 ## Getting the shell back: `--no-wait`, not `--bg`
 
@@ -148,9 +181,10 @@ centrs retrieve --quickchr lab-a /system/resource --wait 5m
 
 It is refused (`INVALID_ARGUMENT`, nothing booted) when combined with
 `--fg`, or with any provisioning flag. That includes provisioning that
-`add` recorded and the first start has not applied yet. Provisioning
-runs against the booted guest, so that first `start` has to wait. Later
-starts can use `--no-wait`.[^nowait]
+`add` recorded and the first start has not applied yet, and since 0.10.0
+the first boot of a machine with a planned DHCP client or `address=`
+(next section). Provisioning runs against the booted guest, so that first
+`start` has to wait. Later starts can use `--no-wait`.[^nowait]
 
 On 0.4.8 there is no `--no-wait`: background `start` yourself
 (`nohup quickchr start lab-a >lab-a.start.log 2>&1 &`) and poll
@@ -189,16 +223,58 @@ first two cases for inspection.
 ## NIC order and the two-VM link
 
 - Put `user` **first**: `--add-network user --add-network
-  'socket::lab-link'`. RouterOS auto-DHCPs only ether1 (observed:
-  dynamic `10.0.2.15/24`), and the host port-forwards assume
-  it.[^ground-nic]
+  'socket::lab-link'`. quickchr reaches the guest through it (dynamic
+  `10.0.2.15/24` on ether1): readiness, provisioning and every host
+  port-forward go that way. Since 0.10.0 a first boot that waits (also
+  the first boot after `clean`) refuses a `user` NIC listed later; it
+  used to time out. A machine that has booted is not checked, since its
+  disk may carry a DHCP client added by hand.[^ground-nic]
 - **Any `--add-network` replaces the default NIC**, so name `user`
   yourself. Since 0.6.0 a waiting, non-provisioning `start` with no
   `user` NIC is refused up front (`INVALID_NETWORK`, nothing downloaded;
   0.5.x sat silent until the boot timeout). `--no-wait` boots it without
   waiting. Provisioning (`--secure-login`, packages, device-mode, …)
   needs a `user` NIC regardless and fails with `NETWORK_UNAVAILABLE`
-  without one.[^release060]
+  without one.[^release060] `--no-network` means no NIC at all (0.7.0+),
+  and can't be combined with `--add-network`.[^release0710]
+- **A real LAN becomes the default route (0.10.0)** once its lease binds. On a new machine
+  with `user` plus `shared`, `bridged:<iface>` or `vmnet-*`, the first
+  boot adds a DHCP client to each of those NICs at route distance 1, 2, …
+  in NIC order, and moves ether1's client to distance 100. `list` shows
+  the plan as `user,route-distance=100, shared,route-distance=1`, and
+  `start` polls about 10 s, then prints the address or a warning that the
+  client is still searching; until a lease binds, user mode at distance
+  100 carries traffic. The plan is fixed when the machine is created and
+  applies on its first boot (and again after `clean`), where `--no-wait`
+  and `--frozen` are refused. `,dhcp=off`, given at creation, removes
+  one NIC's client, so to keep 0.9's routing (only user mode routes) add
+  it to **every** real NIC. `,dhcp=on` gives a `socket` or `tap` NIC a
+  client too, and `,route-distance=<n>` / `,default-route=no` set the
+  rest. `/app` ports forwarded through `user` are not yet checked on such
+  a machine (quickchr#436); `,dhcp=off` on each real NIC restores the old
+  routing if one stops answering. Like other provisioning, the plan needs
+  RouterOS 7.20.8+: an older guest skips the automatic clients with a
+  warning, and refuses `,dhcp=on`, a route option or `address=` with
+  `PROVISIONING_VERSION_UNSUPPORTED`.[^dhcp-plan]
+- **A static address at first boot (0.10.0):**
+  `--add-network 'socket::lab,address=10.58.0.1/24'` adds that
+  `/ip/address` and its connected subnet, with no default route or
+  gateway, so two machines on one link can ping as soon
+  as `start` returns. It is refused on `user` and inside
+  `10.0.2.0/24`.[^dhcp-plan]
+- **Other NIC options** follow the specifier after commas, fixed at
+  creation: `speed=<Mbps>`, `duplex=full|half` (0.8.0; an LACP bond
+  member needs both, or RouterOS gives it LACP key 0), and
+  `capture=on|off`, `capture-dir=<path>` for a per-NIC pcap (0.8.0). A
+  comma in the specifier itself is refused.[^release0710]
+- **Changing NICs later (0.10.0):** on a **stopped** machine, `quickchr
+  set <name> --add-network <spec>` adds a NIC last and `--remove-network
+  etherN` removes one from the end; disks keep their names and other NICs
+  their MACs. Before the first boot the new NIC gets the DHCP and
+  `address=` plan. On a booted machine those options are refused, and the
+  error names the RouterOS command to run instead (`/ip/address/add …`,
+  `/ip/dhcp-client/add …`). Machines created before 0.8.0 are
+  refused.[^dhcp-plan]
 - On macOS, unprivileged `shared` and `bridged:<iface>` need a
   socket_vmnet daemon: run `quickchr networks create shared` (or
   `bridged:en0`) once **per network**. That step uses sudo and needs
@@ -208,15 +284,20 @@ first two cases for inspection.
   native vmnet.[^release060]
 - For an L2 link between two VMs, prefer a **named socket**
   `socket::<name>`. It resolves through a registry entry, defaults to
-  `dgram` (a unix datagram pair) off Windows, and **either machine may
-  start first** — there are no listener/connector roles to get wrong.
+  `dgram` (a unix datagram pair) off Windows, and on `dgram` **either
+  machine may start first** — there are no listener/connector roles to
+  get wrong. The Windows default, `listen-connect`, gets the same only on
+  QEMU 8.0+ (next section).
   `start` prints the transport each link resolved to. Verified: two
   machines on one `socket::` link, started in arbitrary order, static
   `/24`s on ether2, ping 3/3 on a macOS host.[^ground-l2]
 - The raw `socket:listen:<port>` / `socket:connect:<port>` pair is the
   ordering-sensitive form — a TCP pair where the **listener must start
   first**. Reach for it only when you need those explicit roles;
-  `socket::<name>` exists to avoid the ordering problem.[^ground-forms]
+  `socket::<name>` exists to avoid the ordering problem. Since 0.8.0 the
+  listener binds `127.0.0.1` only, so a peer on another host can't
+  connect; use `tap`/bridged networking for a cross-host
+  segment.[^ground-forms]
 - A third machine on a two-machine link is refused **at `start`** (not
   at `add`), naming the two holders and pointing at `--mode mcast`.
   That refusal *is* the configuration check working.[^ground-third]
@@ -228,28 +309,37 @@ dgram|listen-connect|mcast` and **prints the transport it created** —
 believe the output, not the name. Default is `dgram` (unix datagram
 pair, filesystem-confined, two machines) on macOS/Linux and
 `listen-connect` (TCP pair) on Windows, which has no AF_UNIX datagram
-socket. `--mode mcast` is UDP multicast `230.0.0.1` — the only N-way
-transport, and the only one that fails silently.[^ground-sock]
+socket. Since 0.8.0 a named `listen-connect` link on QEMU 8.0+ retries
+from its connecting end, so either machine may start or restart first;
+QEMU 7.2 and older, or a version quickchr can't read, keep the
+listener-first order. `--mode mcast` is UDP multicast
+`230.0.0.1` — the only N-way transport, and the only one that fails
+silently.[^ground-sock]
 
-quickchr prints all three hazards below as a warning when you create an
-`mcast` link. **Two of them fail silently** — same signature each time:
-interfaces up, addresses assigned, 100% loss, nothing logged:[^mcast]
+**mcast works on Linux only.** Since 0.9.0 quickchr passes
+`localaddr=127.0.0.1`, so the group is joined and sent on loopback
+(`create` prints "on loopback"), not your LAN NIC, and a Linux host
+firewall no longer drops it. A host-side listener has to join the group
+on `127.0.0.1` too. Elsewhere:[^mcast]
 
-- **No macOS delivery** — QEMU's multicast socket omits
-  `SO_REUSEPORT`, which BSD/macOS require before two sockets on one
-  group both receive (tikoci/quickchr#167).
-- **Refused where unconnected UDP sends are blocked** —
-  seccomp-filtered sandboxes and some Linux CI return `EPERM` on
-  `sendto()` while the group join succeeds (tikoci/quickchr#169).
+- **macOS: no frames at all**, not even between two machines — QEMU's
+  socket can't send there (tikoci/quickchr#167). quickchr warns on
+  `networks sockets create --mode mcast`, and the setup wizard when you
+  create or join one.
+- **Windows: refused** — creating an mcast link, or `add`/a new `start`
+  with one, fails `INVALID_NETWORK` naming `listen-connect`, and starting a
+  machine already saved with one fails `NETWORK_UNAVAILABLE`;
+  QEMU used to exit with `can't bind ip=…`.
+- **Sandboxes that block unconnected UDP sends** (seccomp, some Linux CI)
+  still fail silently: `sendto()` returns `EPERM` while the group join
+  succeeds (tikoci/quickchr#169). The signature is interfaces up,
+  addresses assigned, 100% loss, nothing logged.
 
-The third is the opposite failure — traffic flows where it should not:
-
-- **Not confined to your machine** — quickchr passes no `localaddr=`,
-  so the group rides the host's default multicast interface. Another
-  host on your LAN using the same group **joins your segment**, and the
-  link keeps working, so nothing looks wrong. That is an isolation
-  failure, not a loss one. Give an N-way link a group of its own, or
-  stay on `dgram` for two machines.
+Loopback confines quickchr's own joins and sends, not every receive: while
+another process on the host has the same group joined on a LAN NIC, LAN
+frames for that group still reach the members. Give an N-way link a group
+of its own, or stay on `dgram` for two machines. After upgrading, stop
+every member of an existing mcast link and start them together.
 
 ## Driving the router: `centrs --quickchr`
 
@@ -277,24 +367,92 @@ typed JSON.[^ground-tips]
 Need the raw endpoint instead — curl, or some other tool?
 `quickchr inspect <name> --json` carries the resolved URL **and
 ready-to-use credentials**. CHR here is `admin` with an *empty*
-password, and inspect hands you the Basic header already encoded:
+password, and inspect hands you the raw Basic `user:password` pair:
 
 ```json
-"rest-api": { "url": "http://127.0.0.1:9150/rest", "port": 9150,
+"rest-api": { "url": "http://127.0.0.1:8810/rest", "port": 8810,
               "auth": { "username": "admin", "password": "", "basic": "admin:" } }
 ```
 
-(`auth` also carries a pre-encoded `header` if you would rather not
-build the Basic value yourself.) Straight to curl:
+(`basic` is not encoded. `auth.header` carries the ready-to-send
+`Basic …` header value if you would rather not encode it yourself.)
+Straight to curl:
 
 ```sh
 url=$(quickchr inspect lab-a --json | jq -r '.services["rest-api"].url')
 curl -s -u admin: "$url/system/resource" | jq .
 ```
 
-That is the same door centrs uses — `--quickchr` resolves through
-`quickchr inspect`, never by reading `machine.json` — which is why it
-needs no credential configuration from you.[^ground-inspect]
+That is the same door centrs uses: `--quickchr` loads quickchr's library
+and reads the machine's descriptor, the same contract `inspect --json`
+prints, never `machine.json`. That is why it needs no credential
+configuration from you.[^ground-inspect]
+
+**Published centrs 0.1.10 and `--secure-login`.** centrs 0.1.10 loads its
+own nested quickchr 0.5.x, which can't find the login quickchr 0.8+
+stores. On a `--secure-login` machine, `centrs … --via rest-api` and
+`--via native-api` then fail `quickchr/unsupported-via`, while `--via ssh`
+works and `quickchr inspect` is right. Use `--via ssh`, or curl with the
+`inspect` credentials, until a centrs release accepts quickchr 0.10; the
+**routeros-tikoci-centrs** skill has the details.[^centrs-nested]
+
+## Receive what the guest sends: `--receive`
+
+Guest-to-host UDP (TZSP, syslog, NetFlow) needs no forward: the guest
+sends to the gateway `10.0.2.2:<port>` and a host socket bound to
+`127.0.0.1:<port>`, **unconnected**, receives it. Since 0.7.0, `--receive`
+reserves that port per machine, because SLIRP hides which machine sent a
+datagram:
+
+```sh
+quickchr start --name lab-a --receive tzsp
+# prints: tzsp 10.0.2.2:37008 → 127.0.0.1:37008/udp
+quickchr inspect lab-a --json | jq '.receive.tzsp'
+```
+
+Known names fill the port (`tzsp` 37008, `netflow` 2055, `ipfix` 4739,
+`syslog` 5514). If another machine holds it, the error names the next free
+one (`--receive tzsp:37009`); then send the guest to that port.
+`quickchr set <name> --receive …` / `--no-receive <name>` change slots on
+a running machine. See **routeros-sniffer** for TZSP.[^receive]
+
+## Lab controls: pause, reset, link and one-way faults
+
+Since 0.8.0, a running machine can be faulted without RouterOS config
+changes or a QEMU restart. Ports are named `etherN` in NIC order, even
+after the guest renames them:[^lab]
+
+```sh
+quickchr pause lab-b                    # guest hangs, every NIC keeps carrier
+quickchr continue lab-b                 # resumes (about 2 s)
+quickchr reset lab-b                    # cold boot in the same QEMU process (~22 s on KVM)
+quickchr set lab-a --link ether2=down   # this end loses carrier; the far end keeps it
+quickchr set lab-a --link ether2=up
+quickchr set lab-a --fault ether2=egress    # drops what lab-a sends; both ends stay running=yes
+quickchr list lab-a                         # Fault: ether2 dropping egress (carrier untouched)
+quickchr set lab-a --fault ether2=none
+```
+
+- **A paused machine refuses guest calls at once**: `exec` fails
+  `MACHINE_PAUSED` until `continue`. `list` shows `(paused)`, and
+  `shutdown` power-cuts it.
+- **`--link` changes one end only.** A socket link has no shared wire, so
+  a cable pull is `--link …=down` on both machines; one end down is a
+  silent member. RouterOS shows `running=no` within about a second.
+- **`--fault` keeps carrier**: `egress`, `ingress` or `both`, like a
+  half-failed optic; only protocol timeouts notice.
+- **Runtime only.** Neither `--link` nor `--fault` is saved: a new QEMU
+  launch (`start`, a device-mode power cycle) brings every NIC up clean.
+  Neither combines with other `set` flags.
+- **Capture** needs `capture=on|off` on the NIC at creation; `set
+  --capture etherN=on|off` then switches it, and `list <m> --json` names
+  the pcap (`captures`).
+- On macOS/HVF x86, the first pause after a boot of 20 s or more makes the
+  guest reboot on `continue` (quickchr#377).
+
+quickchr's `examples/mlag` uses pause, continue, reset, link state and
+frame drops against an MLAG pair with LACP-bonded hosts, with optional
+capture from boot.
 
 ## Device-mode: the window closes at first boot
 
@@ -339,32 +497,65 @@ The other provisioning flags also refuse after first boot
 (`--add-package`, `--add-user`, `--disable-admin`, `--secure-login`,
 `--license-*`, `--install-all-packages`). The refusal names the route
 that still works: `quickchr set <name> --package <pkg>` (0.5.5+) for a
-package, `quickchr set <name> --license --level <level>` for a license.
+package, `quickchr set <name> --license --level <level>` for a license,
+`quickchr set <name> --secure-login` (0.10.0+) for the managed login.
 For anything without one, `quickchr clean <name>`
 resets the disk and reopens the window, at first-boot cost. Then repeat
 the original command, because a refused request is not saved.[^window]
 
-**SSH, SFTP and centrs over SSH need `--secure-login` at first boot.**
-It creates the managed `quickchr` user and the batch-verified SSH key
-that `quickchr inspect --json` advertises
-(`services.ssh.auth.batchModes: ["private-key"]`). centrs uses that key
+**centrs over SSH and SFTP needs the managed key.** (quickchr's own
+`upload`/`download` can use a password login instead.) `--secure-login`
+creates the managed `quickchr` user and installs an SSH key.
+`quickchr inspect --json` advertises the key
+(`services.ssh.auth.batchModes: ["private-key"]`) only once a batch login
+with it has verified; a first boot whose check fails still succeeds, with
+a warning, and leaves `batchModes` empty. centrs uses that key
 for every SSH path (`execute --via ssh`, `transfer --via sftp`,
-`terminal`) and never falls back to a password. The key is made only on
-the first boot, and not with `--add-user`. So for centrs SSH/SFTP, boot a
-fresh CHR with `--secure-login` and no `--add-user`, and before connecting
-check that `quickchr inspect --json` lists `private-key` in
-`services.ssh.auth.batchModes` (the key path is advertised only after
-quickchr has verified the key). A machine booted without it gets no key
-later; on a disposable VM, `quickchr clean` erases the guest disks and
-reopens first-boot provisioning.[^secure-login]
+`terminal`) and never falls back to a password; without it the call fails
+`quickchr/ssh-auth-unavailable`. Pass `--secure-login` at the first boot,
+or, since 0.10.0, add it to a running machine:
+
+```sh
+quickchr set lab-a --secure-login
+# → Managed login ready: SSH key …/machines/lab-a/ssh/id_ed25519 passed a batch login as "quickchr".
+```
+
+That took about 15 s on KVM. Running it again only re-checks, and it
+leaves the identity alone. It switches the stored login to `quickchr` and
+prints where the password went. With `--add-user <u> --secure-login` at
+first boot, 0.10.0 creates both users and stores `quickchr` as the login;
+before 0.10.0 `--secure-login` was silently ignored next to
+`--add-user`. Before connecting, check that `inspect --json` lists
+`private-key` in `services.ssh.auth.batchModes` (the key path is
+advertised only after quickchr has verified the key).[^secure-login]
+
+**Provisioning renames the guest.** Since 0.7.0 a start that provisions
+anything (packages, device-mode, license, users, `--secure-login`, a DHCP
+plan, `address=`) sets `/system/identity` to the machine name, so
+machines are told apart in WinBox, neighbor lists and the prompt.
+`--no-identity` keeps the current one.[^release0710]
 
 Trial licenses take RouterOS's level names `p1`, `p10` and
 `p-unlimited` (0.6.0; `unlimited` is accepted for `p-unlimited`, and
 failed with HTTP 400 on 0.5.x). `add --license-level` records the level
 only, never credentials. The first `start` applies it with explicit
-`--license-account`/`--license-password`, else `MIKROTIK_WEB_ACCOUNT` /
-`MIKROTIK_WEB_PASSWORD`, else the stored credential, in that order, and
-refuses before booting when none is found.[^release060]
+`--license-account`/`--license-password` (or `--license-account-file`/
+`--license-password-file`), else both `MIKROTIK_WEB_ACCOUNT` +
+`MIKROTIK_WEB_PASSWORD` (or their `_FILE` forms), else the file
+`~/.config/quickchr/com.quickchr.mikrotik-web.json`, in that order, and
+refuses before booting when none is found. Each source counts only as a
+complete pair: an explicit half (one flag) is completed only from the env
+vars, else refused (0.8.0). A lone plain env var is ignored in favor of
+the saved file, but a lone `_FILE` var is refused (`INVALID_ARGUMENT`), as
+is setting both a var and its `_FILE` form. Since 0.9.0 quickchr never touches the OS keychain, and
+credentials an older version saved there are not migrated. MANUAL.md
+"Moving off the OS keychain" has the steps. In short, `quickchr set <name>
+--license --level <level>` on a terminal, against a running machine,
+prompts and saves the file, but only with the `MIKROTIK_WEB_*` vars unset
+and no saved file in the way; otherwise it uses those silently. It also
+**renews that machine's license** at `<level>`, so a free machine gets
+the trial. `--add-user <name> --add-user-password-file <path>` keeps a
+user password off the command line.[^release0710]
 
 The refusal tells you which side of the line a machine is on — no
 detective work needed before relying on a flag:
@@ -386,12 +577,16 @@ device-mode and attaches a blank disk; you then format the disk and
 select it in `/app/settings` before enabling an app:[^app]
 
 ```sh
-quickchr start --name app-lab --version 7.25.1 --arch x86 \
+quickchr start --name app-lab --version 7.25.3 --arch x86 \
   --secure-login --device-mode-enable container \
   --add-package container --add-disk 1G
 centrs execute --quickchr app-lab --yes '/disk/format pcie1 file-system=ext4'
 centrs execute --quickchr app-lab --yes '/app/settings/set disk=pcie1'
 ```
+
+With published centrs 0.1.10, add `--via ssh` to those two commands:
+its REST path can't log in to a `--secure-login` machine on quickchr 0.8+
+(see "Driving the router" above).
 
 - **The `container` extra package.** It is not in the base image, and
   it is what provides the `/app` menu. `--add-package container` downloads the
@@ -405,10 +600,15 @@ centrs execute --quickchr app-lab --yes '/app/settings/set disk=pcie1'
   `--add-disk 1G` adds a blank one that RouterOS shows as slot `pcie1`.
   `disk=pcie1` is **rejected until the disk is formatted** ext4. With
   several disks, read the slot from `/disk print` rather than assuming
-  `pcie1`.
+  `pcie1`. Machines created on 0.8.0 or later put disks and NICs at fixed
+  PCI slots, so adding a NIC later no longer renames the disk; on an
+  older machine it can, which breaks an `/app/settings disk=` that names
+  it.
 
-The run above took 73 s on HVF (package reboot plus device-mode
-power-cycle). After it, `/app` is ordinary RouterOS. Two lab-relevant
+The `start` took 73 s on HVF (0.6.0, 7.25.1) and 85 s on KVM (0.10.0,
+7.25.3): package reboot plus device-mode power-cycle (on 0.10.0 the two
+disk commands were checked over REST). After that start, `/app` is
+ordinary RouterOS. Two lab-relevant
 facts are in **routeros-app-yaml**: an added app starts **disabled**,
 and a new app defaults to `use-https=yes`. On the free-license 7.25.1
 lab, an app with HTTPS on was still at `wait for reverse proxy` after
@@ -455,10 +655,10 @@ not have, and times out. Use 7.x there, or upgrade.
 - [`references/cli-grounding.md`](./references/cli-grounding.md) —
   the live runs (commands, outputs, timings, environment) and an
   explicit list of what was *not* re-verified there.
-- quickchr [`MANUAL.md`](https://github.com/tikoci/quickchr/blob/main/MANUAL.md),
-  [`DESIGN.md`](https://github.com/tikoci/quickchr/blob/main/DESIGN.md),
-  [`docs/networking.md`](https://github.com/tikoci/quickchr/blob/main/docs/networking.md),
-  [`CHANGELOG.md`](https://github.com/tikoci/quickchr/blob/main/CHANGELOG.md) —
+- quickchr [`MANUAL.md`](https://github.com/tikoci/quickchr/blob/v0.10.0/MANUAL.md),
+  [`DESIGN.md`](https://github.com/tikoci/quickchr/blob/v0.10.0/DESIGN.md),
+  [`docs/networking.md`](https://github.com/tikoci/quickchr/blob/v0.10.0/docs/networking.md),
+  [`CHANGELOG.md`](https://github.com/tikoci/quickchr/blob/v0.10.0/CHANGELOG.md) —
   authoritative behavior reference; the skill favors stable CLI
   concepts over version-specific flags.
 - Field lab that motivated this skill: external 3-CHR lab notes
@@ -478,9 +678,53 @@ not have, and times out. Use 7.x there, or upgrade.
     `INVALID_NETWORK` refusal was reproduced in
     [0.6.0 package review](./references/cli-grounding.md#quickchr-060-package-review).
 [^secure-login]: quickchr MANUAL.md `StartOptions` (`secureLogin`,
-    #253) and tikoci/routeros-skills#56. Reproduced on 0.6.0 with
-    centrs 0.1.9 in
+    #253), CHANGELOG `[0.10.0]` (#280) and tikoci/routeros-skills#56.
+    First-boot `--secure-login` reproduced on 0.6.0 with centrs 0.1.9 in
     [0.6.0 package review](./references/cli-grounding.md#quickchr-060-package-review).
+    `set --secure-login` on a machine booted without it, the failing and
+    then working `centrs --via ssh`, the re-run and the unchanged identity
+    are in
+    [0.10.0 package review](./references/cli-grounding.md#quickchr-0100-package-review).
+    The `--add-user` + `--secure-login` case is from the CHANGELOG, not
+    re-run.
+[^release0710]: quickchr [CHANGELOG](https://github.com/tikoci/quickchr/blob/v0.10.0/CHANGELOG.md)
+    `[0.7.0]` (identity #265, `--no-network` #287), `[0.8.0]` (NIC
+    `speed`/`duplex`/`capture` #335 #338, credential files and half pairs
+    #323), `[0.9.0]` (keychain removed #410, iPXE ROM #327, `--json` and
+    borderless tables #403 #405) and MANUAL.md §7–§9 and §"Credential
+    files". Identity and borderless output were seen in the
+    [0.10.0 package review](./references/cli-grounding.md#quickchr-0100-package-review);
+    license credentials, credential files, `--no-network` and the iPXE
+    change were not re-run.
+[^dhcp-plan]: quickchr CHANGELOG `[0.10.0]` (#258, #448, #408) and MANUAL
+    §7 "DHCP clients and the default route", "Static addresses" and
+    "Changing a machine's NICs". Run on 0.10.0 / CHR 7.25.3 on
+    Linux/KVM: the plan shown by `add` and `list`, the `--no-wait`
+    refusal, `set --add-network` before the first boot, the clients at
+    distance 100 and 1 in `/ip/dhcp-client`, a ping over two
+    `address=` NICs, and the `MACHINE_RUNNING`, booted-machine and
+    middle-NIC refusals
+    ([0.10.0 package review](./references/cli-grounding.md#quickchr-0100-package-review)).
+    A `socket` NIC with `dhcp=on` stood in for a real LAN; `shared` and
+    `bridged` were not used, and the `user`-not-first refusal was not
+    re-run.
+[^centrs-nested]: tikoci/centrs#687 and tikoci/routeros-skills#86;
+    reproduced with published centrs 0.1.10 and quickchr 0.10.0 in
+    tikoci/routeros-skills#87. centrs 0.1.10's `package.json` has
+    `optionalDependencies: {"@tikoci/quickchr": "^0.5.2"}`, and an
+    install next to quickchr 0.10.0 nests quickchr 0.5.6 under it.
+[^receive]: quickchr CHANGELOG `[0.7.0]` (#299) and MANUAL §7 "Receive
+    slots". The printed slot and the unconnected `127.0.0.1` receiver
+    were checked with `start --receive tzsp` on 0.10.0 in
+    tikoci/routeros-skills#87 (`routeros-sniffer` footnote
+    `slirp-tzsp`); a port clash was not forced.
+[^lab]: quickchr CHANGELOG `[0.8.0]` (#375, #334, #369, #338) and MANUAL
+    §7 "Link state", "Faults that keep carrier" and "Packet capture".
+    `pause`, `continue`, `reset` (same PID), `--link` (carrier lost on one
+    end only) and `--fault` (ping lost with both ends `running=yes`) were
+    run on 0.10.0 / CHR 7.25.3 on Linux/KVM
+    ([0.10.0 package review](./references/cli-grounding.md#quickchr-0100-package-review)).
+    Capture and the HVF pause reboot (#377) were not.
 [^app]: tikoci/routeros-skills#37 (first drafted on quickchr 0.4.8 /
     CHR 7.24.5 with a manual SFTP install). The recipe as written here
     was re-run on published quickchr 0.6.0, CHR 7.25.1 x86, HVF, centrs
@@ -488,8 +732,16 @@ not have, and times out. Use 7.x there, or upgrade.
     the `use-https` stall, a running app with its dstnat rule, and on a
     second machine `set --package container` after first boot and a host
     `curl` through `--forward web:9188:8088`. See
-    [/app on CHR](./references/cli-grounding.md#app-on-chr).
-[^pin]: The 0.6.0 changes were checked against the published package
+    [/app on CHR](./references/cli-grounding.md#app-on-chr). On 0.10.0
+    (CHR 7.25.3, Linux/KVM) the `start` line, `pcie1`, its rejection
+    before formatting and `/app/settings disk=pcie1` after were re-run
+    over REST; no app was enabled
+    ([0.10.0 package review](./references/cli-grounding.md#quickchr-0100-package-review)).
+[^pin]: The 0.7.0 through 0.10.0 changes were checked against quickchr's
+    CHANGELOG and source at tag `v0.10.0`, and the published package was
+    run on Linux/KVM
+    ([0.10.0 package review](./references/cli-grounding.md#quickchr-0100-package-review)).
+    The 0.6.0 changes were checked against the published package
     ([0.6.0 package review](./references/cli-grounding.md#quickchr-060-package-review)).
     The 0.5.2 changes were checked against the published package
     ([package review](./references/cli-grounding.md#quickchr-052-package-review)).
@@ -498,7 +750,7 @@ not have, and times out. Use 7.x there, or upgrade.
     CHR 7.24.5 and 6.49.23 x86
     (`references/cli-grounding.md` §quickchr 0.5.0 re-check), and
     checked against quickchr's
-    [`CHANGELOG.md`](https://github.com/tikoci/quickchr/blob/main/CHANGELOG.md)
+    [`CHANGELOG.md`](https://github.com/tikoci/quickchr/blob/v0.10.0/CHANGELOG.md)
     `[0.5.0]` section. Underneath that pass sits the 0.4.8 one (CHR
     7.24.4 x86, QEMU 11.1.1 + HVF on macOS Intel, 0.4.7 as a control):
     the named-socket `dgram` default, the printed transport, the
@@ -508,7 +760,14 @@ not have, and times out. Use 7.x there, or upgrade.
 [^ground-timings]: Same (0.4.8: 22s / 11s); §quickchr 0.5.0 re-check
     (0.5.0: 25s / 20s, CHR 7.24.5). TCG band and the 480s
     `BOOT_TIMEOUT` from the field lab notes.
-[^ground-exec]: Same, §Lifecycle timings.
+[^ground-exec]: Same, §Lifecycle timings. `exec --via console` (a normal
+    command, an interactive view, a timeout and the exec after it),
+    `exec --help`, `remove` and `list --stats` on 0.10.0:
+    [0.10.0 package review](./references/cli-grounding.md#quickchr-0100-package-review);
+    every machine was stopped before `remove`. That `remove` stops a
+    running machine is read from `removeUnderLock()` and `cmdRemove()` in
+    quickchr's source at `v0.10.0`; the orphan refusal (#294) was not
+    forced.
 [^ground-cache]: `references/cli-grounding.md` §Cache; quickchr
     CHANGELOG 0.4.8 "Added" (`cache add`, `cache key`).
 [^field]: Field lab notes: `--add-network` at `add` time, never a
@@ -537,11 +796,13 @@ not have, and times out. Use 7.x there, or upgrade.
     forced on 7.x.
 [^start-all]: quickchr MANUAL.md `start` (`--all` row); CHANGELOG
     `[0.5.0]`; the `batchFlags` check in `cmdStart()`,
-    `src/cli/index.ts` at `v0.5.2`. The refusal was reproduced in
+    `src/cli/index.ts` at `v0.5.2` (and at `v0.10.0` for the current
+    list, which adds `--no-identity`). The refusal was reproduced in
     `references/cli-grounding.md` §quickchr 0.5.2 package review.
 [^socket-path]: Observed on macOS while setting up the 0.5.0 re-check
     (`references/cli-grounding.md`); QEMU reports "Path must be less
-    than 104 bytes".
+    than 104 bytes". The link-creation refusal is quickchr CHANGELOG
+    `[0.10.0]` Fixed (#454); not re-run.
 [^boot-timeout]: 0.5.0: quickchr MANUAL.md §"Auto-cleanup on boot
     timeout"; CHANGELOG `[0.5.0]` Breaking (#182) and Fixed (#189).
     0.4.8: `cleanupAfterBootFailure()` in `src/lib/quickchr.ts` at tag
@@ -569,9 +830,13 @@ not have, and times out. Use 7.x there, or upgrade.
 [^ground-third]: `references/cli-grounding.md` §Third machine refused.
 [^ground-sock]: `references/cli-grounding.md` §Socket create output;
     `defaultSocketMode()` in quickchr `src/lib/socket-registry.ts`.
-[^mcast]: quickchr DESIGN.md "A named socket says what it is";
-    tikoci/quickchr#167 (delivery) and #169 (permission); warning text
-    quoted in `references/cli-grounding.md`.
+[^mcast]: quickchr CHANGELOG `[0.9.0]` Breaking (#409, #344); DESIGN.md
+    "A named socket says what it is"; tikoci/quickchr#167 (delivery) and
+    #169 (permission). The 0.10.0 `create` output ("on loopback", "works
+    on Linux only") is quoted in
+    [0.10.0 package review](./references/cli-grounding.md#quickchr-0100-package-review);
+    delivery between two mcast members was not re-run. The `listen-connect`
+    retry is CHANGELOG `[0.8.0]` Changed (#356), not re-run.
 [^ground-drive]: `references/cli-grounding.md` §Driving with centrs
     (`retrieve`, `execute --yes`, and the refusal without `--yes`).
 [^ground-tips]: `quickchr exec --help` and bare `quickchr exec` on
@@ -602,10 +867,13 @@ not have, and times out. Use 7.x there, or upgrade.
     released in 0.5.0 (CHANGELOG `[0.5.0]` Fixed, #140 and #181) and
     covered by quickchr's concurrency unit tests and a live two-CHR start.
     See the **routeros-tikoci-quickchr** skill, "Running several CHRs at once".
-[^ground-ports]: `quickchr add --help` — "`--port-base <port>` Starting
-    port number (default: auto-allocated from 9100)"; successive
-    machines observed at 9140/9150/9160 in
-    `references/cli-grounding.md`.
+[^ground-ports]: 0.9.0+: quickchr CHANGELOG `[0.9.0]` Breaking (#407) and
+    MANUAL §9; on an empty data dir with 0.10.0 the machines got 8810,
+    8820 and 8830
+    ([0.10.0 package review](./references/cli-grounding.md#quickchr-0100-package-review)).
+    Before 0.9.0: `quickchr add --help` — "`--port-base <port>` Starting
+    port number (default: auto-allocated from 9100)"; successive machines
+    observed at 9140/9150/9160 in `references/cli-grounding.md`.
 [^license]: MikroTik, [CHR: Licensing → CHR License
     Levels](https://manual.mikrotik.com/docs/getting-started/routeros-licensing/chr/chr-licensing#chr-license-levels):
     *"The Free license level allows CHR to run indefinitely with a 1 Mbps

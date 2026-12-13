@@ -1,4 +1,4 @@
-# CLI grounding log — quickchr 0.4.8, 0.5.0, 0.5.2 and 0.6.0
+# CLI grounding log — quickchr 0.4.8, 0.5.0, 0.5.2, 0.6.0 and 0.10.0
 
 ## Contents
 
@@ -24,6 +24,15 @@
   - SSH with `--secure-login`
   - Waiting start with no `user` NIC
   - What the 0.6.0 pass did *not* cover
+- quickchr 0.10.0 package review
+  - Port base, static addresses, DHCP plan
+  - Changing NICs with `set`
+  - Link, fault, pause and reset
+  - `set --secure-login`, then centrs over SSH
+  - `exec --via console`
+  - /app disk under fixed PCI slots
+  - Smaller checks
+  - What the 0.10.0 pass did *not* cover
 
 Live runs behind the claims in `routeros-tikoci-quickchr-cli/SKILL.md`, so a
 reviewer can re-run any of them. Every section up to "What was *not*
@@ -791,4 +800,219 @@ No machine was left behind (`quickchr list` did not show it).
   quickchr's CHANGELOG `[0.6.0]`.
 - `--timeout-extra` on a resume, and `add()`'s stdout line (#290); both
   are from quickchr's CHANGELOG and open issues.
+- Earlier sections keep their own versions; nothing above re-ran them.
+
+<!-- cspell:ignore lnk -->
+
+## quickchr 0.10.0 package review
+
+Run on 2026-12-13 against the published package, installed from npm into
+an empty project with centrs, and invoked by path
+(`./node_modules/.bin/quickchr`), not from a checkout:
+
+```sh
+bun add @tikoci/quickchr@0.10.0 @tikoci/centrs@0.1.10   # quickchr --version → "quickchr 0.10.0"
+npm view @tikoci/quickchr@0.10.0 gitHead
+# → 092d1eef6c690087902abb4b39dd3a48db3b6732 (= tag v0.10.0)
+npm view @tikoci/quickchr dist-tags
+# → { "latest": "0.10.0", "next": "0.10.0" }
+```
+
+centrs 0.1.10 nested its own quickchr 0.5.6
+(`node_modules/@tikoci/centrs/node_modules/@tikoci/quickchr`), so it was
+used over SSH only. Its REST path on a managed-login machine is
+tikoci/routeros-skills#87.
+
+Environment: Linux x86_64 with KVM, QEMU 11.1.2, Bun 1.4.5 (the package's
+`.bun-version` is 1.4.4; `engines.bun` is `>=1.4.3`), RouterOS CHR 7.25.3
+x86 (the stable channel that day). `QUICKCHR_DATA_DIR` was a new, empty,
+absolute directory, so no other machine, socket or cached image was
+involved. Machine names were nonce (`k10-*`), and every machine and socket
+was removed afterwards. The shared credential file
+(`~/.config/quickchr/com.quickchr.instance.json`) held no entry for that
+data dir afterwards.
+
+Checked in the source at the tag: `src/index.ts` exports `hostChrArch`,
+`createNamedSocket`/`getNamedSocket`/`listNamedSockets`/`removeNamedSocket`,
+`parseReceiveSpec`, `WELL_KNOWN_RECEIVE_PORTS` and `consoleExec` with
+`ConsoleExecOptions`. `ErrorCode` adds `MACHINE_PAUSED` and
+`INVALID_RECEIVE_SPEC` to 0.6.0's set. `ChrInstance` has `pause`,
+`continue`, `reset`, `link`, `fault`, `faults`, `capture`, `captureFiles`,
+`changeNetworks`, `addNetwork`, `removeNetwork`, `setSecureLogin`,
+`addReceivePort`, `removeReceivePort`, `changeReceivePorts` and a
+`receive` getter. `exec()` still throws `EXEC_FAILED` ("exec transport
+"ssh" is not yet implemented") for `via: "ssh"`. Raw
+`socket:listen:`/`socket:connect:` are still a plain `-netdev socket`
+pair, the listener on `127.0.0.1`; only named `listen-connect` links use
+the retrying `-netdev stream` (`src/lib/network.ts`).
+
+### Port base, static addresses, DHCP plan
+
+```sh
+quickchr start --name k10-a --version 7.25.3 --arch x86 \
+  --add-network user --add-network 'socket::k10lnk,address=10.58.0.1/24'
+# → Setting identity to "k10-a"...
+#   Adding static addresses (ether2 10.58.0.1/24)...  ether2: address 10.58.0.1/24 added
+#   Ports: http:8810 https:8811 ssh:8812 api:8813 api-ssl:8814 winbox:8815     29 s
+quickchr start --name k10-b … 'socket::k10lnk,address=10.58.0.2/24'      # → http:8830 …
+quickchr add --name k10-c --version 7.25.3 --arch x86 \
+  --add-network user --add-network 'socket::k10dh,dhcp=on'
+# → Network: user,route-distance=100, socket::k10dh,route-distance=1
+#   Ports:   http:8820 …            (`list k10-c` shows the same Network line)
+quickchr start k10-c --no-wait
+# → Error [INVALID_ARGUMENT]: --no-wait (wait: false) cannot be combined with provisioning:
+#   machine "k10-c" has first-boot provisioning recorded by 'add' (configure DHCP clients) …
+```
+
+The first machine in the empty data dir got 8810. k10-b was started while
+k10-c was being added, so k10-c took 8820 and k10-b 8830.
+
+`/ping 10.58.0.2` from k10-a over the `address=` link: 3/3.
+
+### Changing NICs with `set`
+
+On k10-c before its first boot, then its first start:
+
+```sh
+quickchr set k10-c --add-network 'socket::k10x,address=10.59.0.1/24'
+# → Added ether3 … First boot adds DHCP clients: ether1 route-distance=100, ether2 route-distance=1
+#   First boot adds static addresses: ether3 10.59.0.1/24
+quickchr start k10-c
+# → Setting identity to "k10-c"...
+#   ether1: DHCP client set (default-route-distance=100)
+#   ether2: DHCP client added (default-route-distance=1)
+#   ether2: no DHCP lease after 10 s (status: searching...). The client stays configured …
+#   ether3: address 10.59.0.1/24 added                                   36 s
+```
+
+Read back over REST: `/ip/dhcp-client` ether1 distance 100 `bound`
+`10.0.2.15/24`, ether2 distance 1 `searching...`; `/ip/route` `0.0.0.0/0`
+via `10.0.2.2` distance 100; `/ip/address` `10.59.0.1/24` on ether3,
+static; identity `k10-c`. No DHCP server was on the `socket` link, so the
+ether2 client never bound; this stands in for a real LAN, which was not
+used.
+
+After that boot:
+
+```text
+set k10-c --add-network socket::k10y            (running)
+Error [MACHINE_RUNNING]: … A NIC is a QEMU device, so it can only be added or removed while the machine is stopped.
+set k10-c --add-network 'socket::k10y,address=10.60.0.1/24'   (stopped, booted)
+Error [INVALID_NETWORK]: Machine "k10-c" has booted, so quickchr no longer sets up NICs in the guest …
+  Hint: … /ip/address/add address=10.60.0.1/24 interface=ether4. Or reset the machine with quickchr clean …
+set k10-c --add-network 'socket::k10y,dhcp=on'
+  Hint: … /ip/dhcp-client/add interface=ether4 default-route-distance=2 …
+set k10-c --add-network socket::k10y        → Added ether4 (socket::k10y) to k10-c.
+set k10-c --remove-network ether4           → Removed ether4 (socket::k10y) from k10-c.
+set k10-c --remove-network ether2
+Error [INVALID_NETWORK]: Removing ether2 (socket::k10dh) would move the NICs after it … Only the last NICs of a machine can be removed.
+```
+
+### Link, fault, pause and reset
+
+On the k10-a/k10-b `socket::` link (ping 10.58.0.2 from k10-a, 3 probes):
+
+```text
+set k10-a --link ether2=down     → Link on k10-a: ether2=down        (0.08 s)
+  k10-a ether2 running: true at once, false after 1 s and 3 s; k10-b ether2 running: true
+  ping: 0/3
+set k10-a --link ether2=up       → k10-a ether2 running: true; ping 3/3
+set k10-a --fault ether2=egress  → Fault on k10-a: ether2=egress
+  list k10-a        → Fault: ether2 dropping egress (carrier untouched)
+  list --json       → "faults": {"ether2":{"drop":"egress"}}
+  both ends running: true; ping 0/3
+set k10-a --fault ether2=none    → ping 3/3
+pause k10-b         → ● k10-b paused — NICs keep carrier; resume with quickchr continue k10-b
+  list              → k10-b (paused)
+  exec k10-b …      → Error [MACHINE_PAUSED]: Machine "k10-b" is paused — exec needs the guest …
+continue k10-b      → 2.1 s
+reset k10-b         → ● k10-b reset — RouterOS booted again (same QEMU, PID 74585)   22 s
+  uptime afterwards 19 s; the PID in list --json was unchanged
+```
+
+### `set --secure-login`, then centrs over SSH
+
+k10-a had booted without `--secure-login` (its first boot provisioned
+only the static address):
+
+```sh
+quickchr inspect k10-a --json | jq '.services.ssh.auth'       # → username "admin", batchModes []
+centrs execute --quickchr k10-a --via ssh '/system/identity/print' --json
+# → ok false, error.code "quickchr/ssh-auth-unavailable"
+quickchr set k10-a --secure-login
+# → Creating user "quickchr" as "admin"... its password is saved to config file (…)
+#   quickchr's stored login switched from "admin" to "quickchr".
+#   Managed login ready: SSH key …/machines/k10-a/ssh/id_ed25519 passed a batch login as "quickchr".   15 s
+quickchr inspect k10-a --json | jq '.services.ssh.auth'       # → username "quickchr", batchModes ["private-key"], key path set
+centrs execute --quickchr k10-a --via ssh '/system/identity/print' --json
+# → ok true, meta.via "ssh", data "name: k10-a"
+quickchr set k10-a --secure-login                              # → Managed login ready … (0.16 s, re-check only)
+```
+
+The identity stayed `k10-a`: `set` did not rename.
+
+### `exec --via console`
+
+```text
+exec --help                       → --via <transport>   Transport: auto, rest, qga (default: auto) — qga requires KVM
+exec k10-b --via console '/system/identity/print'          → name: k10-b      (11.4 s)
+exec k10-b --via console '/interface/monitor-traffic ether1'
+Error [EXEC_FAILED]: Console exec: the command opened an interactive RouterOS view or the pager ("-- [Q quit|…") …
+exec k10-b --via console --timeout 5 '/ping 10.0.2.2'
+Error [BOOT_TIMEOUT]: Console exec: no end-of-reply sentinel and no prompt after command (timed out after 5000ms).
+  Sent Ctrl-C; the console is back at a prompt.                                  (6.1 s)
+exec k10-b --via console ':put ok'                         → ok
+```
+
+The timeout's code is `BOOT_TIMEOUT`, not `EXEC_FAILED`.
+
+### /app disk under fixed PCI slots
+
+```sh
+quickchr start --name k10-app --version 7.25.3 --arch x86 \
+  --secure-login --device-mode-enable container --add-package container --add-disk 1G
+# → … Device-mode verified: mode=rose container=yes / quickchr account created (user: quickchr)
+#   ● k10-app created and started        85 s
+jq '{pciLayout, nicOptionRom}' machine.json      # → {"pciLayout":1,"nicOptionRom":false}
+```
+
+Over REST with the `inspect` credentials: `/disk` showed slot `pcie1`, fs
+`-`, 1 GiB. `/app/settings/set disk=pcie1` failed HTTP 400 `input does not
+match any value of disk`. After `/disk/format pcie1 file-system=ext4` the
+disk read `ext4` and the same `set` was accepted (`disk: pcie1`).
+`/system/package` listed `container,routeros`. No app was added.
+
+### Smaller checks
+
+- `list --stats` added `CPU` and `RSS` columns (`3.1%`, `173.0 MB`), and
+  `list --json --stats` a `stats` object (`cpuPercent`, `rssBytes`).
+  Tables had upper-case headers and no box drawing.
+- `networks sockets create k10mc --mode mcast` printed
+  `Transport: UDP multicast 230.0.0.1:4000 on loopback (N-way)` and a note
+  that it "works on Linux only" and that the group is joined and sent on
+  loopback (127.0.0.1), not the LAN NIC.
+- `list K10-A --json` returned `k10-a`. `add --name K10-B` next to `k10-b`:
+  `Error [MACHINE_EXISTS]: Machine "K10-B" already exists as "k10-b" —
+  machine names are case-insensitive.`
+
+### What the 0.10.0 pass did *not* cover
+
+- Any macOS/HVF or Windows run. The HVF pause reboot (#377), mcast on
+  macOS and Windows, and the socket-path length refusal (#454) are from
+  quickchr's CHANGELOG.
+- A real `shared`/`bridged` NIC, its lease and default route; a `socket`
+  NIC with `dhcp=on` stood in. The `/app` port question on such a machine
+  (#436) is open upstream.
+- The `user`-not-first refusal, `--no-network`, `remove` of a running
+  machine (stops QEMU, per the source), the orphan-directory refusal
+  (#294), `PROCESS_FAILED` on a QEMU that survives SIGKILL (#145), and a
+  receive-port clash.
+- mcast delivery between members, and the named `listen-connect` retry
+  across restarts (#356).
+- Packet capture (`capture=`, `set --capture`) and the library calls
+  themselves (`pause()`, `link()`, `fault()`, `setSecureLogin()`,
+  `changeNetworks()`); only their CLI forms ran.
+- License credentials, the keychain removal (#410), credential files
+  (#323) and `--add-user` with `--secure-login`.
+- Enabling an `/app` app; that part of the recipe was last run on 0.6.0.
 - Earlier sections keep their own versions; nothing above re-ran them.
