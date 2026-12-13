@@ -63,7 +63,7 @@ Standard RouterOS key-value text output with whitespace padding.
 #### Missing credentials — HTTP 400
 
 ```bash
-curl -u admin: http://127.0.0.1:8810/rest/system/license/renew \
+curl -u admin: http://127.0.0.1:9100/rest/system/license/renew \
   -X POST -H "Content-Type: application/json" \
   -d '{"level":"p1"}'
 ```
@@ -77,7 +77,7 @@ Immediate response, no blocking.
 #### Bad credentials — HTTP 200
 
 ```bash
-curl -u admin: http://127.0.0.1:8810/rest/system/license/renew \
+curl -u admin: http://127.0.0.1:9100/rest/system/license/renew \
   -X POST -H "Content-Type: application/json" \
   -d '{"account":"user@example.com","password":"wrong","level":"p1","duration":"10s"}'
 ```
@@ -95,7 +95,7 @@ Takes ~2–5s to contact the server and receive the rejection.
 #### Successful renewal — HTTP 200
 
 ```bash
-curl -u admin: http://127.0.0.1:8810/rest/system/license/renew \
+curl -u admin: http://127.0.0.1:9100/rest/system/license/renew \
   -X POST -H "Content-Type: application/json" \
   -d '{"account":"valid@example.com","password":"correct","level":"p1","duration":"10s"}'
 ```

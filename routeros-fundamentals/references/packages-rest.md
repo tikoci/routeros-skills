@@ -62,7 +62,7 @@ These 12 packages are built into the CHR image — no SCP upload or download nee
 Returns all visible packages.
 
 ```bash
-curl -s -u admin: http://127.0.0.1:8810/rest/system/package
+curl -s -u admin: http://127.0.0.1:9100/rest/system/package
 ```
 
 ### GET /rest/system/package/update
@@ -70,7 +70,7 @@ curl -s -u admin: http://127.0.0.1:8810/rest/system/package
 Returns update channel and installed version.
 
 ```bash
-curl -s -u admin: http://127.0.0.1:8810/rest/system/package/update
+curl -s -u admin: http://127.0.0.1:9100/rest/system/package/update
 ```
 
 Before check-for-updates:
@@ -90,7 +90,7 @@ After check-for-updates adds `latest-version` and `status`:
 **Async command** — returns a progressive-status array with `.section` indices:
 
 ```bash
-curl -s -u admin: http://127.0.0.1:8810/rest/system/package/update/check-for-updates \
+curl -s -u admin: http://127.0.0.1:9100/rest/system/package/update/check-for-updates \
   -X POST -H "Content-Type: application/json" -d '{}'
 ```
 
@@ -106,7 +106,7 @@ curl -s -u admin: http://127.0.0.1:8810/rest/system/package/update/check-for-upd
 ### POST /rest/system/package/enable
 
 ```bash
-curl -s -u admin: http://127.0.0.1:8810/rest/system/package/enable \
+curl -s -u admin: http://127.0.0.1:9100/rest/system/package/enable \
   -X POST -H "Content-Type: application/json" -d '{"numbers":"container"}'
 ```
 
@@ -115,7 +115,7 @@ Response: `[]` (empty array = success). Sets `scheduled="scheduled for enable"` 
 ### POST /rest/system/package/disable
 
 ```bash
-curl -s -u admin: http://127.0.0.1:8810/rest/system/package/disable \
+curl -s -u admin: http://127.0.0.1:9100/rest/system/package/disable \
   -X POST -H "Content-Type: application/json" -d '{"numbers":"container"}'
 ```
 
@@ -126,7 +126,7 @@ Response: `[]` (empty array = success). Sets `scheduled="scheduled for disable"`
 Triggers reboot **and** applies all scheduled package changes.
 
 ```bash
-curl -s -u admin: http://127.0.0.1:8810/rest/system/package/apply-changes \
+curl -s -u admin: http://127.0.0.1:9100/rest/system/package/apply-changes \
   -X POST -H "Content-Type: application/json" -d '{}'
 ```
 
