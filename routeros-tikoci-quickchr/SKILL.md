@@ -115,7 +115,7 @@ forward) and is all most grounding needs. Reach past it only for these shapes
 | Reach a guest service on many/dynamic ports (e.g. btest data ports) | host → guest | `hostfwd` **range** (`--forward name:9200-9210:2000-2010/udp`) |
 | Receive UDP the **guest sends** (syslog, NetFlow, TZSP, a server replying) | guest → host | guest sends to gateway `10.0.2.2:<port>`; host binds an **unconnected** socket — **no forward**. `receivePorts` / `--receive` reserves the port per machine (0.7.0+) |
 | Receive guest **L2 frames / broadcasts** (MNDP, MAC-Telnet, raw Ethernet) | guest ↔ host | `socket-connect` L2 NIC (host runs a TCP server) |
-| L2 link between two VMs | VM ↔ VM | `socket::<name>` named socket (default `dgram` unix pair, **either machine may start first**; `--mode mcast` is UDP multicast, Linux only — see gotchas) or an explicit `socket:listen:`/`socket:connect:` pair (listener starts first; it binds `127.0.0.1` since 0.8.0) |
+| L2 link between two VMs | VM ↔ VM | `socket::<name>` named socket (default `dgram` unix pair, `listen-connect` on Windows; **either machine may start first**; `--mode mcast` is UDP multicast, Linux only — see gotchas) or an explicit `socket:listen:`/`socket:connect:` pair (listener starts first; it binds `127.0.0.1` since 0.8.0) |
 | Real LAN presence / DHCP from the host | full L3 | `shared` or `bridged:<iface>` (macOS without root: `quickchr networks create <net>` once per network, a sudo step, QEMU 7.2+). Since 0.10.0 it gets a DHCP client and the default route at first boot |
 
 Two non-obvious points worth keeping:
@@ -148,18 +148,20 @@ quickchr configures more NICs at first boot, over REST:
 
 - **A DHCP client on each real NIC** (`shared`, `bridged`, `vmnet-*`), at
   route distance 1, 2, … in NIC order, and `ether1`'s client moves to
-  distance 100. The LAN becomes the default route. `dhcp: false`
+  distance 100. The LAN becomes the default route once its lease binds;
+  until then `ether1` at 100 carries traffic. `dhcp: false`
   (`,dhcp=off`) removes only that NIC's client, so keeping 0.9's
   user-only routing takes it on **every** real NIC; `dhcp: true` gives a `socket` or
   `tap` NIC a client too; `routeDistance` and `defaultRoute` set the rest.
-  `start()` does not wait for the lease.
+  `start()` polls about 10 s for the lease and does not fail without one.
 - **`address: "10.58.0.1/24"`** adds a static `/ip/address` (no route) and
   turns that NIC's DHCP client off. It is refused on `user` and inside
   `10.0.2.0/24`.
 
 Either makes the first boot a provisioning run, so it also sets the
 identity, and `wait: false` or `frozen` is refused on it. The plan is fixed
-when the machine is created; `instance.changeNetworks()` on a machine that
+when the machine is created (`dhcp: false` is a creation-time choice) and
+is applied again after `clean()`; `instance.changeNetworks()` on a machine that
 has never booted plans a new NIC the same way. On a booted machine it
 refuses these options and names the RouterOS commands instead. `/app`
 ports forwarded through `user` have not been checked on a machine whose
@@ -198,7 +200,10 @@ Bun.spawn(["my-tool"], { env: { ...process.env, ...env } });
 `BASICAUTH` / `QUICKCHR_AUTH` are the **raw `user:password`** string (not a
 header) — base64-encode for HTTP Basic: `Authorization: Basic ${btoa(env.BASICAUTH)}`.
 `URLBASE` already includes the `/rest` base. `descriptor()` gives the same surface
-as a structured `{ urls, auth, ports, status, version }` record. **Both are
+as a structured record: `services` (`rest-api`, `native-api`, `ssh`, each
+with `url`/`port` and `auth`, where `auth.basic` is the raw pair and
+`auth.header` the encoded header), `customForwards`, `status` and
+`version`. **Both are
 secret-bearing** — pass via env, don't log. Always check a machine is `running`
 before using stored ports. Runnable:
 [`examples/harness/`](https://github.com/tikoci/quickchr/tree/main/examples/harness).
@@ -285,7 +290,8 @@ centrs's own integration tests work this way.[^tests]
   `installPackage()`, or `clean()` and start again). (On 0.4.8 they
   were silently dropped.)[^window]
 - **The managed SSH key.** centrs needs the batch-verified key that
-  `descriptor()` advertises for every SSH/SFTP path. A machine gets it
+  `descriptor()` advertises for every SSH/SFTP path (quickchr's own
+  `upload()`/`download()` can fall back to the password). A machine gets it
   from `secureLogin: true` at first boot, or, since 0.10.0, from
   `instance.setSecureLogin()` on a running machine, which adds the
   `quickchr` user and key without recreating anything (and is safe to run

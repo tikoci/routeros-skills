@@ -97,14 +97,16 @@ quickchr remove lab-a
   for a short command on KVM. Since 0.10.0 a command that opens an
   interactive view (`monitor-traffic` without `once`, the pager) fails
   `EXEC_FAILED`, and one that never ends (`/ping` without `count=`)
-  times out, after which quickchr sends Ctrl-C and the console works for
-  the next exec. **`remove` stops a running machine and deletes it**,
+  times out with `BOOT_TIMEOUT`. quickchr then sends Ctrl-C, and the error
+  says whether the prompt came back, didn't, or couldn't be confirmed; in
+  the run behind this skill it came back and the next exec worked. **`remove` stops a running machine and deletes it**,
   disks included, without asking. Only for a leftover directory with no
   readable `machine.json` does it refuse with `MACHINE_RUNNING` while that
   directory's QEMU is alive (0.7.0+). `list` shows state and PIDs;
   `list --stats` adds each QEMU's CPU and memory (0.9.0+).[^ground-exec]
-- **Scripts read `--json`.** Since 0.9.0 every read command takes it
-  (`list`, `get`, `disk`, `networks`, `networks sockets`, …), and the
+- **Scripts read `--json`.** Since 0.9.0 the read commands take it
+  (`list`, `get`, `disk`, `networks`, `networks sockets`, …; `logs`
+  stays plain text), and the
   tables are borderless with upper-case headers, so a script that matched
   the old `│` columns or `Name` headers breaks.[^release0710]
 - **`stop` is a power cut**: SIGTERM to QEMU, then SIGKILL after 5s. It
@@ -115,7 +117,11 @@ quickchr remove lab-a
   (`QUICKCHR_SHUTDOWN_TIMEOUT`) for QEMU to exit, and falls back to a
   power cut it reports as "forced". On RouterOS 6 the REST request
   fails at once, so `shutdown` sits out the whole timeout and then
-  cuts power ("forced", exit 0) — use `stop` there.
+  cuts power ("forced", exit 0) — use `stop` there. Since 0.9.0, `stop`,
+  `remove`, `clean` and `shutdown` wait for QEMU to exit after the SIGKILL;
+  one still alive 5 s later fails with `PROCESS_FAILED` and a nonzero exit,
+  and the machine is not marked stopped (or removed). A script must check
+  the exit status, not assume teardown worked.
   Disks and credentials survive either way.[^shutdown]
 - **`start --all`** starts every stopped machine in the background. It
   accepts only `--no-wait`, `--bg`/`--background`, `--accel`,
@@ -230,12 +236,16 @@ first two cases for inspection.
   needs a `user` NIC regardless and fails with `NETWORK_UNAVAILABLE`
   without one. `--no-network` means no NIC at all (0.7.0+), and can't be
   combined with `--add-network`.[^release060]
-- **A real LAN becomes the default route (0.10.0).** On a new machine
+- **A real LAN becomes the default route (0.10.0)** once its lease binds. On a new machine
   with `user` plus `shared`, `bridged:<iface>` or `vmnet-*`, the first
   boot adds a DHCP client to each of those NICs at route distance 1, 2, …
   in NIC order, and moves ether1's client to distance 100. `list` shows
   the plan as `user,route-distance=100, shared,route-distance=1`, and
-  `start` reports the lease without waiting for it. `,dhcp=off` removes
+  `start` polls about 10 s, then prints the address or a warning that the
+  client is still searching; until a lease binds, user mode at distance
+  100 carries traffic. The plan is fixed when the machine is created and
+  applies on its first boot (and again after `clean`), where `--no-wait`
+  and `--frozen` are refused. `,dhcp=off`, given at creation, removes
   one NIC's client, so to keep 0.9's routing (only user mode routes) add
   it to **every** real NIC. `,dhcp=on` gives a `socket` or `tap` NIC a
   client too, and `,route-distance=<n>` / `,default-route=no` set the
@@ -305,9 +315,12 @@ firewall no longer drops it. A host-side listener has to join the group
 on `127.0.0.1` too. Elsewhere:[^mcast]
 
 - **macOS: no frames at all**, not even between two machines — QEMU's
-  socket can't send there (tikoci/quickchr#167). quickchr warns when you
+  socket can't send there (tikoci/quickchr#167). quickchr warns on
+  `networks sockets create --mode mcast`, and the setup wizard when you
   create or join one.
-- **Windows: refused** with `INVALID_NETWORK`, naming `listen-connect`;
+- **Windows: refused** — creating an mcast link, or `add`/a new `start`
+  with one, fails `INVALID_NETWORK` naming `listen-connect`, and starting a
+  machine already saved with one fails `NETWORK_UNAVAILABLE`;
   QEMU used to exit with `can't bind ip=…`.
 - **Sandboxes that block unconnected UDP sends** (seccomp, some Linux CI)
   still fail silently: `sendto()` returns `EPERM` while the group join
@@ -346,24 +359,26 @@ typed JSON.[^ground-tips]
 Need the raw endpoint instead — curl, or some other tool?
 `quickchr inspect <name> --json` carries the resolved URL **and
 ready-to-use credentials**. CHR here is `admin` with an *empty*
-password, and inspect hands you the Basic header already encoded:
+password, and inspect hands you the raw Basic `user:password` pair:
 
 ```json
 "rest-api": { "url": "http://127.0.0.1:8810/rest", "port": 8810,
               "auth": { "username": "admin", "password": "", "basic": "admin:" } }
 ```
 
-(`auth` also carries a pre-encoded `header` if you would rather not
-build the Basic value yourself.) Straight to curl:
+(`basic` is not encoded. `auth.header` carries the ready-to-send
+`Basic …` header value if you would rather not encode it yourself.)
+Straight to curl:
 
 ```sh
 url=$(quickchr inspect lab-a --json | jq -r '.services["rest-api"].url')
 curl -s -u admin: "$url/system/resource" | jq .
 ```
 
-That is the same door centrs uses — `--quickchr` resolves through
-`quickchr inspect`, never by reading `machine.json` — which is why it
-needs no credential configuration from you.[^ground-inspect]
+That is the same door centrs uses: `--quickchr` loads quickchr's library
+and reads the machine's descriptor, the same contract `inspect --json`
+prints, never `machine.json`. That is why it needs no credential
+configuration from you.[^ground-inspect]
 
 **Published centrs 0.1.10 and `--secure-login`.** centrs 0.1.10 loads its
 own nested quickchr 0.5.x, which can't find the login quickchr 0.8+
@@ -479,7 +494,8 @@ For anything without one, `quickchr clean <name>`
 resets the disk and reopens the window, at first-boot cost. Then repeat
 the original command, because a refused request is not saved.[^window]
 
-**SSH, SFTP and centrs over SSH need the managed key.** `--secure-login`
+**centrs over SSH and SFTP needs the managed key.** (quickchr's own
+`upload`/`download` can use a password login instead.) `--secure-login`
 creates the managed `quickchr` user and the batch-verified SSH key that
 `quickchr inspect --json` advertises
 (`services.ssh.auth.batchModes: ["private-key"]`). centrs uses that key
@@ -516,11 +532,17 @@ only, never credentials. The first `start` applies it with explicit
 `--license-password-file`), else both `MIKROTIK_WEB_ACCOUNT` +
 `MIKROTIK_WEB_PASSWORD` (or their `_FILE` forms), else the file
 `~/.config/quickchr/com.quickchr.mikrotik-web.json`, in that order, and
-refuses before booting when none is found. Half a pair is refused
-(0.8.0). Since 0.9.0 quickchr never touches the OS keychain, and
-credentials an older version saved there are not migrated: save them
-once more with `quickchr set <name> --license --level <level>` on a
-terminal. `--add-user <name> --add-user-password-file <path>` keeps a
+refuses before booting when none is found. Each source counts only as a
+complete pair: an explicit half (one flag) is completed only from the env
+vars, else refused (0.8.0), and a lone env var is ignored in favor of the
+saved file. Since 0.9.0 quickchr never touches the OS keychain, and
+credentials an older version saved there are not migrated. MANUAL.md
+"Moving off the OS keychain" has the steps. In short, `quickchr set <name>
+--license --level <level>` on a terminal, against a running machine,
+prompts and saves the file, but only with the `MIKROTIK_WEB_*` vars unset
+and no saved file in the way; otherwise it uses those silently. It also
+**renews that machine's license** at `<level>`, so a free machine gets
+the trial. `--add-user <name> --add-user-password-file <path>` keeps a
 user password off the command line.[^release0710]
 
 The refusal tells you which side of the line a machine is on — no
