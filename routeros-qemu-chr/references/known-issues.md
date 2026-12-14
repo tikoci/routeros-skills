@@ -75,6 +75,36 @@ QEMU creates the serial socket file (`bind()`) before it's ready to accept conne
 socat -,rawer UNIX-CONNECT:/tmp/serial.sock,retry=10,interval=1
 ```
 
+## UNIX Socket Path Length
+
+A UNIX socket path is limited by `sun_path`: 104 bytes on macOS, 108 on Linux. What QEMU
+accepts depends on the option:
+
+| Option | macOS (QEMU 11.1.1) | Linux (QEMU 11.1.2) | Error when too long |
+|---|---|---|---|
+| `-netdev dgram` `local.path` / `remote.path` | 103 bytes accepted, 104 refused | 107 accepted, 108 refused | `UNIX socket path '…' is too long`, at spawn |
+| `-chardev socket,server=on` (monitor, serial, QGA) | 104 accepted, 110 refused (lengths between not recorded) | 108 accepted, 109 refused | macOS: `Path must be less than 104 bytes`; Linux: `UNIX socket path '…' is too long`, then `Path must be less than 108 bytes` |
+
+Long temp or data directories reach this quickly. Check the length before spawning, or keep
+sockets under a short directory.[^sun-path]
+
+## Snapshot Won't Load After the NIC Option ROM Changed
+
+A `savevm` snapshot taken while a NIC loaded iPXE's option ROM fails to `loadvm` into a
+QEMU where that NIC has `romfile=` empty. The reply names the ROM's RAM block, whose path
+follows the NIC's PCI slot, for example
+`Unknown ramblock "0000:00:02.0/virtio-net-pci.rom", cannot accept migration`. The reverse
+(saved without the ROM, loaded with it) works. When checking an HMP `loadvm` reply, look at
+every line: the reason comes first and the `Error:` line second. A failed `loadvm` on a
+running VM leaves it `paused (restore-vm)` (on a VM held with `-S` it stays
+`paused (prelaunch)`). **Don't `cont` it.** QEMU switches the disks to the snapshot and
+resets the machine before it loads the saved state, so the guest left behind is a reset
+machine with partly loaded RAM on a disk already rolled back to the snapshot. `loadvm` a
+compatible snapshot, or quit QEMU and boot again (from the rolled-back disk).[^rom-snap]
+
+The same holds for PCI addresses: QEMU identifies saved VirtIO devices by PCI path, so a
+snapshot loads only into a QEMU that places every device where it was at the save.
+
 ## Temp File Race in Background Mode
 
 `mktemp` + `trap ... EXIT` is standard but breaks when the parent shell exits before the background child (QEMU) reads the temp file. Use deterministic paths without cleanup traps for background mode:
@@ -84,3 +114,6 @@ socat -,rawer UNIX-CONNECT:/tmp/serial.sock,retry=10,interval=1
 VARS_COPY="/tmp/qemu-${VM_NAME}-vars.fd"
 cp "$VARS_ORIGINAL" "$VARS_COPY"
 ```
+
+[^sun-path]: quickchr [`qemu.instructions.md`](https://github.com/tikoci/quickchr/blob/092d1eef6c690087902abb4b39dd3a48db3b6732/.github/instructions/qemu.instructions.md) "Every inter-VM L2 transport fails silently" (QEMU 11.1.1, macOS). Linux: run for this skill on QEMU 11.1.2 x86_64 with `-S` and no disk, path lengths 106–109. [tikoci/quickchr#454](https://github.com/tikoci/quickchr/issues/454).
+[^rom-snap]: quickchr DESIGN.md decision 14, `qemu.instructions.md` "NIC option ROM" and "Pausing a guest" (QEMU 11.1.2), and the `loadvm` reply fixture in `test/unit/monitor-response.test.ts`; the `-S` case was reproduced on QEMU 11.1.2 for this skill. The order of the disk switch, the reset and the state load is from QEMU's `migration/savevm.c` `load_snapshot()` (master `20c0565`). [tikoci/quickchr#327](https://github.com/tikoci/quickchr/issues/327).

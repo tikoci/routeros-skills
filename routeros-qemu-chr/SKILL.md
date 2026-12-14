@@ -1,6 +1,6 @@
 ---
 name: routeros-qemu-chr
-description: 'MikroTik RouterOS CHR (Cloud Hosted Router) with QEMU. Use when: running RouterOS in QEMU, booting CHR images, debugging CHR boot failures, setting up VirtIO devices for RouterOS, choosing between SeaBIOS and UEFI boot, configuring QEMU port forwarding for RouterOS REST API, setting up inter-VM socket networking or host-side L2 capture of guest broadcasts (e.g. MNDP), or selecting QEMU acceleration (KVM/HVF/TCG).'
+description: 'MikroTik RouterOS CHR (Cloud Hosted Router) with QEMU. Use when: running RouterOS in QEMU, booting CHR images, debugging CHR boot failures, setting up VirtIO devices for RouterOS, choosing between SeaBIOS and UEFI boot, configuring QEMU port forwarding for RouterOS REST API, setting up inter-VM socket networking (dgram, stream, mcast) or host-side L2 capture of guest broadcasts (e.g. MNDP), pulling a link, dropping one direction, capturing a NIC to pcap or pausing a guest from the QEMU monitor, setting NIC speed/duplex for LACP, or selecting QEMU acceleration (KVM/HVF/TCG).'
 ---
 
 # RouterOS CHR with QEMU
@@ -206,27 +206,117 @@ All architectures: `virtio-net-pci`. No exceptions:
 `user` (SLIRP) is a userspace NAT — ideal for management (hostfwd of REST/SSH/WinBox),
 but it **terminates Layer 2**: broadcasts and non-forwarded UDP never reach the host or
 other VMs. For anything L2 (inter-VM links, neighbor discovery, MAC-Telnet) add a second
-NIC on a `socket` netdev.
+NIC on a `dgram`, `stream` or `socket` netdev.
 
-### L2 Networking: `socket` netdevs (inter-VM links + host capture)
-
-QEMU's `socket` netdev carries raw Ethernet frames over a host socket — rootless, no extra
-setup:
+### Device properties worth setting
 
 ```sh
-# TCP, point-to-point — one side listens, the other connects
--netdev socket,id=net1,listen=:4001            # VM A (start first)
--netdev socket,id=net1,connect=127.0.0.1:4001  # VM B
-# UDP multicast — shared L2 segment for N VMs
--netdev socket,id=net1,mcast=230.0.0.1:4001
+-device virtio-net-pci,netdev=net1,addr=0x0e,speed=10000,duplex=full,romfile=
+-device virtio-blk-pci,drive=drive0,addr=0x04
 ```
 
-> **⚠ `mcast` is broken on macOS.** QEMU's mcast socket sets only `SO_REUSEADDR`, but
-> macOS/BSD require `SO_REUSEPORT` on every socket sharing a multicast port — so on macOS
-> nothing is delivered between local sockets: two VMs on the same group don't discover each
-> other, and a host listener gets zero frames. It works on **Linux** (and CI). For
-> point-to-point on macOS use TCP `listen`/`connect`; there is **no rootless multi-VM L2
-> segment on macOS** today (use `socket_vmnet`, privileged-once, for that).
+- **`speed=` and `duplex=` for bonds.** virtio-net reports speed and duplex as unknown
+  unless they are set on the device. RouterOS then shows no `rate` and
+  `full-duplex: no` in `/interface/ethernet/monitor`, and an 802.3ad bond gives that
+  member LACP key 0, so the bond never forms. With `speed=10000,duplex=full` the port
+  reports `10Gbps` full duplex and LACP negotiates. The two are independent (`speed=`
+  alone leaves `full-duplex: no`), and they are reported values, not shaping: traffic
+  does not slow down to the speed.[^speed]
+- **`romfile=` (empty) drops the iPXE option ROM** from that NIC, and CHR still boots
+  from disk normally. Set it on every NIC to drop the ROM VM-wide: QEMU then doesn't need
+  the `ipxe-qemu` package (a NIC that still wants the missing ROM makes QEMU exit with
+  `failed to find romfile "efi-virtio.rom"`), and on x86 SeaBIOS, where the ROM is the
+  only network-boot entry, a disk that fails to boot no longer falls through to PXE.
+  `-global virtio-net-pci.romfile=` sets the default for every `virtio-net-pci` that
+  doesn't set its own; the `-transitional`/`-non-transitional` types are separate and
+  need their own `romfile=`. A snapshot saved with the ROM won't load without it.[^rom]
+- **Fixed `addr=` on every PCI device.** RouterOS names a disk after its PCI address
+  (`pcie1`, `pcie2`, …), and a disk that moves gets a new name, never its old one back.
+  QEMU places `-drive if=virtio` after every explicit `-device`, so on x86 adding a NIC
+  moves the disk and renames it. Give disks and NICs their own slots; quickchr uses
+  `0x04` for the boot disk, `0x05`–`0x0c` for extra disks and `0x0d` onward for NICs.
+  Snapshots only load into a QEMU with the same device addresses.[^pci]
+
+### Run-time link control and capture (QEMU monitor)
+
+The QEMU monitor (HMP) can pull a cable, drop one direction, capture a NIC to pcap, pause
+the guest and reset it in place, all without restarting QEMU. Details, reply texts and the
+timestamp caveats are in [link control and capture](./references/link-control-and-capture.md):
+
+- `set_link <netdev> off|on`: carrier on one end only; a cable pull is both ends.
+- `filter-redirector` into a `null` chardev: drops one direction, carrier stays up.
+- `-object filter-dump,…`: per-NIC pcap. Run QEMU with `TZ=UTC`.
+- `stop` / `cont`: holds the guest with carrier up. `system_reset`: cold boot in the same
+  process.
+
+### L2 Networking: `dgram`, `stream` and `socket` netdevs
+
+QEMU's `dgram`, `stream` and `socket` netdevs carry raw Ethernet frames over a host
+socket — rootless, no extra setup. Each can fail silently (no error, no log,
+just no frames), so check a link from inside the guests before trusting it:
+
+```sh
+# Unix datagram, point-to-point (Linux/macOS, QEMU 7.2+): either VM may start first.
+#   Windows has no AF_UNIX datagram sockets, so no dgram there: use a TCP pair.
+-netdev dgram,id=net1,local.type=unix,local.path=/tmp/l1-a.sock,remote.type=unix,remote.path=/tmp/l1-b.sock  # VM A
+-netdev dgram,id=net1,local.type=unix,local.path=/tmp/l1-b.sock,remote.type=unix,remote.path=/tmp/l1-a.sock  # VM B
+
+# TCP, point-to-point (QEMU 8.0+): either VM may start first, and either may restart
+-netdev stream,id=net1,server=on,addr.type=inet,addr.host=127.0.0.1,addr.port=4001                    # VM A (listener)
+-netdev stream,id=net1,server=off,addr.type=inet,addr.host=127.0.0.1,addr.port=4001,reconnect-ms=200  # VM B (9.2+)
+#   on QEMU 8.0–9.1 VM B uses reconnect=1 instead of reconnect-ms=200
+
+# TCP, point-to-point, legacy (QEMU 7.2 and older): the listener must start first
+-netdev socket,id=net1,listen=127.0.0.1:4001   # VM A
+-netdev socket,id=net1,connect=127.0.0.1:4001  # VM B
+
+# UDP multicast, one shared segment for N VMs (Linux only, see below)
+-netdev socket,id=net1,mcast=230.0.0.1:4001,localaddr=127.0.0.1
+```
+
+- **A retrying connector lets the listener restart in place.** A `stream,server=off`
+  end with `reconnect-ms=` (`reconnect=` on 8.0–9.1; `reconnect=` was removed in 10.2)
+  reattaches to a restarted listener with its own QEMU unchanged. A legacy `connect=`
+  never retries: a connector started before its listener never links, and one whose
+  listener restarts stays cut off until the connector restarts too. A restarted legacy
+  connector does reconnect to a live listener. While the peer is down, the survivor's
+  port stays `running`; the guest sees silence, not loss of carrier.[^tcp-pair]
+- **Bind listeners to `127.0.0.1`.** A bare `listen=:4001` binds every interface. A
+  `stream` listener whose bind fails (port in use) does not exit: QEMU runs on and
+  segfaults when the guest first sends on that NIC. Check the port is free first, or
+  watch `info network` for `error:` on 9.0+.[^tcp-pair]
+- **Give every NIC on a shared link its own MAC.** Without `mac=`, QEMU numbers MACs from
+  `52:54:00:12:34:56` within each process, so two VMs started the same way get the same
+  addresses and collide on any link between them, point-to-point or `mcast`. Set a
+  distinct locally administered unicast address on each `-device virtio-net-pci,…,mac=`
+  (`02:…`). Pick it once, when the VM is created: RouterOS ties its interfaces to their
+  MACs, and the same disk booted with a changed MAC lost its DHCP lease on `ether1`
+  (7.24.2).[^mac]
+- **`listen=` takes exactly one peer.** A third VM's TCP connect succeeds and then
+  carries nothing.
+- **Two `dgram` VMs with the same `local.path`:** the second unlinks the first's socket
+  and takes the link over, and neither logs anything. Unix socket paths have a length
+  limit; see [known issues](./references/known-issues.md#unix-socket-path-length).[^dgram]
+
+> **⚠ `mcast` works on Linux only. Pass `localaddr=127.0.0.1` to keep it on the host.**
+>
+> - **macOS: nothing is delivered**, not even between two VMs, with or without
+>   `localaddr=`. QEMU binds its socket to the group address, and macOS refuses every
+>   `sendto()` from such a socket with `EADDRNOTAVAIL`. (Older notes blamed a missing
+>   `SO_REUSEPORT`; adding it alone does not help.) For more than two VMs on one segment
+>   on macOS, `socket_vmnet` works, at the cost of a daemon that runs as root.[^mcast]
+> - **Windows: QEMU exits at startup** with `can't bind ip=230.0.0.1 to socket: Unknown error`.
+> - **Linux sandboxes** that block unconnected UDP sends (seccomp returning `EPERM` for
+>   `sendto()`) join the group cleanly and then carry nothing.
+> - **Without `localaddr=`** the group joins and sends on the host's default multicast
+>   interface (the LAN NIC), and on Linux a host firewall can drop the looped-back
+>   frames as inbound traffic: six CHRs on one group saw no neighbors. With
+>   `localaddr=127.0.0.1` the join and the send stay on `lo`. A host process that wants
+>   the frames must join the group on `127.0.0.1` too.
+> - `localaddr=` confines the join and the send, not the receive: while anything else on
+>   the host is joined to the same group on the LAN NIC, LAN frames for that group still
+>   reach the segment (Linux `IP_MULTICAST_ALL`). Give each segment its own group.
+> - Each member also receives its own frames back (`IP_MULTICAST_LOOP`).
 
 #### Host capture of guest L2 frames (e.g. MNDP)
 
@@ -236,7 +326,12 @@ end of a TCP `socket` netdev:
 
 1. Host runs a TCP **server** on a loopback port.
 2. CHR gets a second NIC: `-netdev socket,id=net1,connect=127.0.0.1:<port>` — the host must
-   be listening **before** QEMU starts, since QEMU is the connecting side.
+   be listening **before** QEMU starts, since QEMU is the connecting side and `connect=`
+   never retries. On QEMU 8.0+ a retrying `stream,server=off,…,reconnect-ms=200`
+   connector uses the same framing (`reconnect=1` on 8.0–9.1). Against a host-process
+   listener (QEMU 11.1.2, Linux) it connected when the listener started late and
+   reconnected after the listener restarted on the same port; frame delivery over the
+   reconnected link was not checked.
 3. QEMU streams every guest frame to the host, **length-prefixed**: a 4-byte big-endian
    length, then the raw Ethernet frame.
 4. Host strips the prefix and parses Ethernet → IPv4 → UDP/5678 → MNDP TLVs.
@@ -358,16 +453,17 @@ Use unique host ports per instance when running multiple CHRs (9180, 9181, 9182.
 - **Direct `-kernel` boot does not work** for either architecture — RouterOS needs its full firmware boot path
 - **Cross-arch TCG: x86_64 on aarch64 host is not viable** — x86 I/O port emulation is too slow (~300s+ timeouts). The reverse (aarch64 on x86_64) works fine (~20s)
 - **No `virtio_mmio` driver** — always use explicit `-device virtio-blk-pci`, never rely on `if=virtio` on aarch64
-- **`socket,mcast=` inter-VM networking is broken on macOS** — QEMU sets only
-  `SO_REUSEADDR`; macOS/BSD need `SO_REUSEPORT` to share a multicast port, so no frames are
-  delivered between local sockets (VMs don't discover each other; host capture gets nothing).
-  Use TCP `socket` (listen/connect) for point-to-point, or `socket_vmnet` for a shared
-  segment. Works on Linux/CI. Verified in `tikoci/quickchr` (`test/lab/mndp/REPORT.md`)
+- **`socket,mcast=` inter-VM networking works on Linux only** — on macOS QEMU's
+  group-bound socket cannot send (`EADDRNOTAVAIL`), and on Windows QEMU exits at startup.
+  Use a `dgram` or `stream` pair for point-to-point, or `socket_vmnet` for a shared segment
+  on macOS. On Linux pass `localaddr=127.0.0.1` (see
+  [L2 networking](#l2-networking-dgram-stream-and-socket-netdevs))[^mcast]
 
 ## Additional Resources
 
 - [VirtIO driver matrix](./references/virtio-drivers.md) — full driver support table
-- [Known issues](./references/known-issues.md) — boot failures, cross-arch limitations
+- [Known issues](./references/known-issues.md) — boot failures, cross-arch limitations, socket path length
+- [Link control and capture](./references/link-control-and-capture.md) — `set_link`, one-way drops, `filter-dump`, pause and reset
 - [GitHub Actions CI patterns](./references/github-actions-ci.md) — running CHR on GitHub-hosted runners
 - [CHR licensing](./references/chr-licensing.md) — free tier (1 Mbps), 60-day trial, paid tiers, expiry behavior
 - For the **quickchr** reference implementation — driving CHR from tests &
@@ -377,3 +473,11 @@ Use unique host ports per instance when running multiple CHRs (9180, 9181, 9182.
 - For packet capture and TZSP streaming from CHR: see the `routeros-sniffer` skill
 - For MNDP neighbor-discovery wire format / TLVs (received via the host-capture recipe above): see the `routeros-mndp` skill
 - For /app YAML container format (requires CHR with container package): see the `routeros-app-yaml` skill
+
+[^tcp-pair]: quickchr `test/lab/tcp-pair-recovery/REPORT.md` (QEMU 8.2.2 and 10.2.1 on Linux, 11.1.3 on macOS, 11.1.0 on Windows) and [`qemu.instructions.md`](https://github.com/tikoci/quickchr/blob/092d1eef6c690087902abb4b39dd3a48db3b6732/.github/instructions/qemu.instructions.md) "`listen-connect` is a reconnecting `stream` pair"; the failed-bind segfault was reproduced on Linux with QEMU 11.1.2 (KVM x86_64 and TCG aarch64). The host-process listener check was run for this skill with a Python TCP listener against QEMU 11.1.2 on Linux. [tikoci/quickchr#356](https://github.com/tikoci/quickchr/issues/356), [#355](https://github.com/tikoci/quickchr/issues/355).
+[^dgram]: quickchr MANUAL §7 "Named L2 sockets" (`dgram` on macOS/Linux, QEMU 7.2+; `listen-connect` the Windows default) and [`test/lab/filter-dump/REPORT.md`](https://github.com/tikoci/quickchr/blob/092d1eef6c690087902abb4b39dd3a48db3b6732/test/lab/filter-dump/REPORT.md) "CI" (windows-latest: no AF_UNIX `SOCK_DGRAM`); the shared-`local.path` takeover is `qemu.instructions.md` "Every inter-VM L2 transport fails silently" (QEMU 11.1.1, macOS).
+[^mac]: quickchr `qemu.instructions.md` "NIC MACs Are Assigned at Creation and Never Changed" and DESIGN.md "NIC MAC Addresses — Stable Per Machine, Assigned Once" (#154; A/B on CHR 7.24.2 x86, HVF).
+[^mcast]: quickchr [DESIGN.md](https://github.com/tikoci/quickchr/blob/092d1eef6c690087902abb4b39dd3a48db3b6732/DESIGN.md) "Upstream — the macOS cause, corrected" (macOS 26.6.2, QEMU 11.1.1, CHR 7.25.2) and the loopback fix (`test/integration/mcast-loopback.test.ts`, three CHRs on `lo`); Windows: QEMU 11.1.0 on windows-latest; the six-CHR firewall case is tikoci/m2ir#5. [tikoci/quickchr#409](https://github.com/tikoci/quickchr/issues/409), [#167](https://github.com/tikoci/quickchr/issues/167).
+[^speed]: quickchr `qemu.instructions.md` "virtio-net speed and duplex" and `test/integration/nic-properties.test.ts` (RouterOS 7.25.2 and 7.26beta7). [tikoci/quickchr#335](https://github.com/tikoci/quickchr/issues/335).
+[^rom]: quickchr DESIGN.md decision 14 and `qemu.instructions.md` "NIC option ROM" (QEMU 11.1.2). [tikoci/quickchr#327](https://github.com/tikoci/quickchr/issues/327).
+[^pci]: quickchr `qemu.instructions.md` "PCI slot layout" (CHR 7.25.1 and 7.25.2, x86 KVM and arm64 TCG, QEMU 11.1.2; `test/integration/disk-pci-slots.test.ts`). [tikoci/quickchr#257](https://github.com/tikoci/quickchr/issues/257).
