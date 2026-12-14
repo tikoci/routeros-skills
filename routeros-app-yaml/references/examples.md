@@ -173,12 +173,12 @@ Ranges and bare container ports (7.26beta8+ for ranges and for `/udp` on a bare 
 
 ```yaml
 ports:
-  - "8000-8010:8000-8010/udp:media"      # Same range on both sides
+  - "8000-8010:8000-8010/udp:media"      # UDP range with a label
   - "8000-8010:9000-9010"              # Shifted range, same length
   - "8080"                             # Container port 8080 on host port 8080
 ```
 
-Never put an address in front of the host port: `"192.168.1.1:8080:80/tcp"` publishes port 192 (see SKILL.md, Port Format).
+Never put an address in front of the host port: before 7.26beta8 `"192.168.1.1:8080:80/tcp"` published port 192, and 7.26beta8 refuses it (see SKILL.md, Port Format).
 
 Long-form object syntax:
 

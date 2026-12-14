@@ -334,27 +334,35 @@ terminal:
   - **The echo ends with CRLF + CR.** An echo wider than the terminal wraps with
     bare CRLFs. The echo is not the bytes sent: it drops trailing spaces and
     non-ASCII characters and applies backspace. A multi-line send gives one
-    echo and one prompt per line, and TAB inserts a completion list and a redraw.
-  - Text the command prints (`:put`, `print`) carries no escapes of its own, only
-    what the value itself contains.
+    echo and one prompt per line. A TAB that opens a completion list inserts the
+    list and a redraw; a TAB inside a string is echoed as spaces.
+  - **Output can carry escapes too.** A `:put` value comes through as printed,
+    with no escapes added. Formatted output does not: a `print` table starts
+    with `ESC[K` and colors its flags and `name=value` pairs with SGR codes.
+    Strip `ESC[`… escape sequences from output rows before using them.
   - **The framing has no escaping.** Output that reproduces CR + `ESC[9999B` + a
     drawn prompt cannot be told apart from a real prompt.
 
   So split the raw reply at each `ESC[9999B` that follows a CR and starts a
   whole prompt, drop the segments that end in a TAB redraw, and take what
-  follows each echo's CRLF + CR. Do not skip as many columns as the command is
-  long. tikoci/centrs's `extractCommandOutput` reads replies this way, and its
+  follows each echo's CRLF + CR. Every output line ends with CRLF, so each
+  segment ends with one empty leftover row before the next prompt: drop that
+  one row and keep any empty rows before it, which are real output
+  (`:put ""`). Do not skip as many columns as the command is long.
+  tikoci/centrs's `extractCommandOutput` reads replies this way, and its
   fixture holds the raw captures.[^console-framing]
 - **Output wraps at the reported width, and the console always breaks the line.**
   The console counts one position per printed value. The count resets at the
   value's CRLF and at any CR; a bare LF inside the value keeps it. The console
   emits a CRLF when the count reaches `cols + 1`, then every `cols`, so at 512
   columns a long line breaks after 513 characters and then after every 512.
-  A line that ends exactly at the width is still followed by that CRLF and an
-  empty row. TAB moves to the next multiple of 8. Rejoin these breaks to get
-  the printed line back. RouterOS's own `print` tables, `detail` continuation
-  lines and `export` folding are laid out for `cols − 1`, the same as SSH exec at
-  that width, and stay as they are.[^console-framing]
+  A line that ends exactly on a wrap point (513, 1025 … at 512 columns) still
+  gets that CRLF, which leaves an empty row; a 512-character line does not.
+  TAB moves the count to the next multiple of 8, unless that is within 2 of the
+  next wrap point. Rejoin these breaks to get the printed line back.
+  RouterOS's own `print` tables, `detail` continuation lines and `export`
+  folding are laid out for `cols − 1`, the same as SSH exec at that width, and
+  stay as they are.[^console-framing]
 - **A successful write prints nothing.** `/ip/address/add …` returns straight to
   the prompt; there is no `.id` on the console, unlike REST and the binary API.
 - **Validate without running:** `:put [:parse "<command>"]` over the console prints
@@ -490,4 +498,4 @@ Captured deliberately, with confidence noted:
   MAC-Telnet without hardware.
 - `routeros-sniffer` — capture and inspect MAC-Telnet packets on the wire.
 
-[^console-framing]: tikoci/centrs [#676](https://github.com/tikoci/centrs/pull/676) (merged 2026-11-26, merge commit `16de9c0`), reported here as [#80](https://github.com/tikoci/routeros-skills/issues/80): 175 raw console captures on CHR 7.23.1, 7.23.8 (long-term) and 7.24.5, the first 73 of them over a real L2 bridge with `TERM_TYPE=vt102`, in [`test/fixtures/mac-telnet-console-echo.json`](https://github.com/tikoci/centrs/blob/16de9c0ed7b6e1234a5753a109c2dace93d3a75b/test/fixtures/mac-telnet-console-echo.json), read by `extractCommandOutput` in [`src/protocols/mac-telnet-console.ts`](https://github.com/tikoci/centrs/blob/16de9c0ed7b6e1234a5753a109c2dace93d3a75b/src/protocols/mac-telnet-console.ts). The wrap rule was checked at 512, 200 and 80 columns on 7.24.5 and 7.23.8, against SSH exec at a matching width; widths that are not a multiple of 8 were not measured. Not yet checked: whether the console caps a reported width above 512, whether another `TERM_TYPE` (such as `dumb`) turns the highlighting off, and how confirmation prompts (`[y/N]`, an unclosed quote, `<SAFE>`) are drawn.
+[^console-framing]: tikoci/centrs [#676](https://github.com/tikoci/centrs/pull/676) (merged 2026-11-26, merge commit `16de9c0`), reported here as [#80](https://github.com/tikoci/routeros-skills/issues/80): 175 raw console captures on CHR 7.23.1, 7.23.8 (long-term) and 7.24.5, the first 73 of them over a real L2 bridge with `TERM_TYPE=vt102`, in [`test/fixtures/mac-telnet-console-echo.json`](https://github.com/tikoci/centrs/blob/16de9c0ed7b6e1234a5753a109c2dace93d3a75b/test/fixtures/mac-telnet-console-echo.json), read by `extractCommandOutput` in [`src/protocols/mac-telnet-console.ts`](https://github.com/tikoci/centrs/blob/16de9c0ed7b6e1234a5753a109c2dace93d3a75b/src/protocols/mac-telnet-console.ts). The wrap rule was checked at 512, 200 and 80 columns on 7.24.5 and 7.23.8, against SSH exec at a matching width; widths that are not a multiple of 8 were not measured. The TAB exception near a wrap point is from the reader's `outputLines` comment, and the `print` escapes are in the fixture's `wide (7.24.5, 512 cols): filter-table` capture. Not yet checked: whether the console caps a reported width above 512, whether another `TERM_TYPE` (such as `dumb`) turns the highlighting off, and how confirmation prompts (`[y/N]`, an unclosed quote, `<SAFE>`) are drawn.

@@ -192,7 +192,7 @@ RouterOS's container loader has specific requirements for local tar files:
 1. **Single layer only** — multi-layer images are not supported
 2. **No gzip compression** — layers must be uncompressed tar
 3. **Docker v1 manifest format** — `manifest.json` + `config.json` + one layer tar
-4. **Layer named `<sha256>.tar`** — the hex sha256 of the uncompressed layer tar, the same value as its `rootfs.diff_ids` entry
+4. **Layer named `<sha256>.tar`** — the hex sha256 of the uncompressed layer tar, the same value as its `rootfs.diff_ids` entry. This is the one layer path that imported on 7.24.8, 7.25.3 and 7.26rc2 for a hand-built single-layer tar
 
 ```text
 myimage.tar
@@ -201,9 +201,9 @@ myimage.tar
 └── <sha256>.tar     # Uncompressed tar of the full filesystem
 ```
 
-From 7.26, RouterOS appears to take the layer's expected digest from the layer file's name, without `.tar`, and compare it with the layer's sha256. A layer stored as `layer.tar` or `<sha256>/layer.tar` fails with `layer digest mismatch` even when `diff_ids` is right. 7.24 and 7.25 accept those names, so a hand-built tar that imported before can break on upgrade. `<sha256>.tar` imports on all three. A `docker save` OCI-layout tar does not import either: its `blobs/sha256/<digest>` layer is refused with `unexpected layer` on every version tried, and 7.25.1 refuses the archive with `no config found in manifest`. Measured on CHR x86 7.24.8, 7.25.3 and 7.26rc2 (container package, `device-mode container=yes`) by tikoci/centrs, whose fixture README has a byte-reproducible Python generator for the working layout ([`test/fixtures/container/README.md`](https://github.com/tikoci/centrs/blob/a6956d9ff9df9fdcfe941cff36206251f0488121/test/fixtures/container/README.md), [#90](https://github.com/tikoci/routeros-skills/issues/90)). The 7.26 changelog only says "container: improve import stability" (7.26beta7).
+On 7.26rc2, RouterOS appears to take the layer's expected digest from the layer file's name, without `.tar`, and compare it with the layer's sha256. A layer stored as `layer/layer.tar` or `<sha256>/layer.tar` failed there with `layer digest mismatch`, even with a correct `diff_ids` entry, while 7.24.8 and 7.25.3 imported both. A top-level `layer.tar` was not tested; name the layer `<sha256>.tar` rather than rely on it. A hand-built tar that imported on 7.25 can therefore fail on 7.26. A `docker save` OCI-layout tar does not import either: its `blobs/sha256/<digest>` layer is refused with `unexpected layer` on every version tried, and 7.25.1 refuses the archive with `no config found in manifest`. Measured on CHR x86 7.24.8, 7.25.3 and 7.26rc2 (container package, `device-mode container=yes`) by tikoci/centrs, whose fixture README has a byte-reproducible Python generator for the working layout ([`test/fixtures/container/README.md`](https://github.com/tikoci/centrs/blob/a6956d9ff9df9fdcfe941cff36206251f0488121/test/fixtures/container/README.md), [#90](https://github.com/tikoci/routeros-skills/issues/90)). The 7.26 changelog only says "container: improve import stability" (7.26beta7).
 
-These constraints are the key difference from standard OCI images — most base images from public registries already meet requirement 1 and 2 via registry pull; local tar builds must satisfy all four.
+These constraints are the key difference from standard OCI images — most base images from public registries already meet requirement 1 and 2 via registry pull; a hand-built local tar should follow all four. Only item 4 was measured across versions for this skill (one uncompressed layer; multi-layer and gzip archives were not part of that test).
 
 ## Container Lifecycle
 

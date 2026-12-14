@@ -96,9 +96,9 @@ Each key under `services:` defines one container. Required property: `image`.
 
 ## Port Format — Two Styles
 
-RouterOS reads two string styles, plus long (object) syntax. Built-in apps from 7.23beta2 use the colon style with `:tcp`. **Use `/udp` for UDP:** `host:container/udp` is the only string form that maps UDP on every version.[^ports]
+RouterOS reads two string styles, plus long (object) syntax. Built-in apps from 7.23beta2 use the colon style with `:tcp`. **Use `/udp` for UDP:** `host:container/udp` is the only string form that mapped UDP on every build tested (7.24.7, 7.25.2, 7.26beta7 and 7.26beta8).[^ports]
 
-**Never put an address in front of a port.** Before 7.26beta8, RouterOS takes the first octet as the published port and shifts every other field left. On CHR 7.24.5 x86, `"192.168.88.1:8088:8080/tcp:web"` became a live dstnat rule on `dst-port=192` with the label `8080/tcp`, and the colon style was parsed the same wrong way (checked at the parse layer). A field report on an RB5009 (7.22+) hit the slash-style case.[^ip-prefix] 7.26beta8 refuses an IP prefix, and a `[placeholder]` in a port field, outright.[^ports] `/app` publishes ports on the router's own address. The manual's port syntax has no IP field either.[^manual-apps] The strict restraml schema rejects an IP prefix since [tikoci/restraml#107](https://github.com/tikoci/restraml/pull/107).
+**Never put an address in front of a port.** On builds before 7.26beta8, RouterOS took the first octet as the published port and shifted every other field left. On CHR 7.24.5 x86, `"192.168.88.1:8088:8080/tcp:web"` became a live dstnat rule on `dst-port=192` with the label `8080/tcp`, and the colon style was parsed the same wrong way (checked at the parse layer). A field report on an RB5009 (7.22+) hit the slash-style case.[^ip-prefix] 7.26beta8 refuses an IP prefix, and a `[placeholder]` in a port field, outright.[^ports] `/app` publishes ports on the router's own address. The manual's port syntax has no IP field either.[^manual-apps] The strict restraml schema rejects an IP prefix since [tikoci/restraml#107](https://github.com/tikoci/restraml/pull/107).
 
 ### Slash style (all versions)
 
@@ -125,11 +125,11 @@ ports:
   - "8443:443:https:tcp"
 ```
 
-Only a trailing `:tcp` is read as a protocol, and TCP is the default anyway. **A trailing `:udp` does not select UDP:** `8080:80:web:udp` makes a TCP dst-nat rule on 7.24.7 through 7.26beta8, and in `8080:80:udp` the `udp` becomes the label and the mapping is TCP.[^ports] Whether MikroTik meant `:udp` to work is unknown; no built-in app uses it.
+Only a trailing `:tcp` is read as a protocol, and TCP is the default anyway. **A trailing `:udp` does not select UDP:** `8080:80:web:udp` made a TCP dst-nat rule on each build tested (7.24.7, 7.25.2, 7.26beta7 and 7.26beta8), and in `8080:80:udp` the `udp` becomes the label and the mapping is TCP.[^ports] Whether MikroTik meant `:udp` to work is unknown; no built-in app uses it.
 
 ### Bare container port
 
-`8080` or `8080/tcp` maps host port 8080 to container port 8080 on every version. `8080/udp` mapped TCP before 7.26beta8 and maps UDP from it.[^ports]
+`8080` or `8080/tcp` mapped host port 8080 to container port 8080 on each build tested. `8080/udp` mapped TCP before 7.26beta8 and maps UDP from it.[^ports]
 
 ### Port ranges (7.26beta8+)
 
@@ -137,7 +137,7 @@ Only a trailing `:tcp` is read as a protocol, and TCP is the default anyway. **A
 
 ```yaml
 ports:
-  - "8000-8010:8000-8010/udp:media"     # both sides, any style suffix
+  - "8000-8010:8000-8010/udp:media"   # UDP range with a label
   - "8000-8010:9000-9010"             # different ports, same length
   - "8000-8010"                       # bare container range
 ```
@@ -317,7 +317,7 @@ Use `.editor.json` URLs for better autocompletion at the cost of less strict val
 ## Version History
 
 - **7.22**: Initial /app support with basic service properties
-- **7.23beta2**: New colon-style port format (`:label:tcp`); a trailing `:udp` is accepted but maps TCP
+- **7.23beta2**: New colon-style port format (`:label:tcp`)
 - **7.26beta8**: Port ranges, `/udp` on a bare container port and long-syntax `protocol: udp` honored; stricter port parser
 - **7.23+**: Additional service properties (`devices`, `expose`, `secrets`, `attach`)
 
@@ -326,7 +326,7 @@ Use `.editor.json` URLs for better autocompletion at the cost of less strict val
 - **Assuming docker-compose compatibility** — not all properties are supported, some behave differently
 - **Using `version:` key** — RouterOS ignores it; not needed
 - **Mixing port format styles** in a single entry — each port string must use ONE style exclusively
-- **An IP address in a port string** — RouterOS publishes the first octet as the port (see [Port Format](#port-format--two-styles))
+- **An IP address in a port string** — before 7.26beta8 RouterOS published the first octet as the port; 7.26beta8 refuses the entry (see [Port Format](#port-format--two-styles))
 - **Editing an installed app's YAML to change a setting** — it wipes the app's volumes; use `environment=` or `/app/update`
 - **Secrets as literal `environment:` values** — custom-app YAML appears in `/export`; use `secrets:`
 - **Uppercase env var names required** in strict validation — use `*.editor.json` for mixed case
