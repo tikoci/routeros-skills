@@ -149,7 +149,7 @@ configs:
 
 ## Port Format Examples
 
-Old OCI style (all RouterOS versions):
+Slash style (all RouterOS versions):
 
 ```yaml
 ports:
@@ -157,14 +157,25 @@ ports:
   - "8080:80/tcp"                      # Explicit tcp
   - "53:53/udp"                        # UDP
   - "8080:80/tcp:web"                  # With label
+  - "53:53/udp:dns"                    # UDP with label
 ```
 
-New RouterOS style (7.23+):
+Colon style (7.23+):
 
 ```yaml
 ports:
   - "8080:80:web:tcp"                  # Label then protocol
-  - "53:53:dns:udp"                    # UDP with label
+```
+
+Use `/udp` for UDP: a trailing `:udp` (`"53:53:dns:udp"`) is accepted but maps TCP (see SKILL.md, Port Format).
+
+Ranges and bare container ports (7.26beta8+ for ranges and for `/udp` on a bare port):
+
+```yaml
+ports:
+  - "8000-8010:8000-8010/udp:media"      # Same range on both sides
+  - "8000-8010:9000-9010"              # Shifted range, same length
+  - "8080"                             # Container port 8080 on host port 8080
 ```
 
 Never put an address in front of the host port: `"192.168.1.1:8080:80/tcp"` publishes port 192 (see SKILL.md, Port Format).
