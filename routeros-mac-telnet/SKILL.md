@@ -337,17 +337,18 @@ terminal:
     echo and one prompt per line. A TAB that opens a completion list inserts the
     list and a redraw; a TAB inside a string is echoed as spaces.
   - **Output can carry escapes too.** A `:put` value comes through as printed,
-    with no escapes added. Formatted output does not: a `print` table starts
-    with `ESC[K` and colors its flags and `name=value` pairs with SGR codes.
-    Strip `ESC[`… escape sequences from output rows before using them.
+    with no escapes added. Formatted `print` output can add them: one captured
+    `/ip/firewall/filter print` table starts with `ESC[K` and colors its flags
+    and `name=value` pairs with SGR codes, while a terse address-list print has
+    none. Strip `ESC[`… escape sequences from output rows before using them.
   - **The framing has no escaping.** Output that reproduces CR + `ESC[9999B` + a
     drawn prompt cannot be told apart from a real prompt.
 
   So split the raw reply at each `ESC[9999B` that follows a CR and starts a
   whole prompt, drop the segments that end in a TAB redraw, and take what
-  follows each echo's CRLF + CR. Every output line ends with CRLF, so each
-  segment ends with one empty leftover row before the next prompt: drop that
-  one row and keep any empty rows before it, which are real output
+  follows each echo's CRLF + CR. Once a segment that ends at a fresh prompt is
+  rebuilt into rows, its last row is the leftover before that prompt: drop it
+  if it is empty, and keep any empty rows before it, which are real output
   (`:put ""`). Do not skip as many columns as the command is long.
   tikoci/centrs's `extractCommandOutput` reads replies this way, and its
   fixture holds the raw captures.[^console-framing]
@@ -358,8 +359,8 @@ terminal:
   columns a long line breaks after 513 characters and then after every 512.
   A line that ends exactly on a wrap point (513, 1025 … at 512 columns) still
   gets that CRLF, which leaves an empty row; a 512-character line does not.
-  TAB moves the count to the next multiple of 8, unless that is within 2 of the
-  next wrap point. Rejoin these breaks to get the printed line back.
+  TAB moves the count to the next multiple of 8, unless the count is already
+  within 2 of the next wrap point. Rejoin these breaks to get the printed line back.
   RouterOS's own `print` tables, `detail` continuation lines and `export`
   folding are laid out for `cols − 1`, the same as SSH exec at that width, and
   stay as they are.[^console-framing]

@@ -178,7 +178,7 @@ ports:
   - "8080"                             # Container port 8080 on host port 8080
 ```
 
-Never put an address in front of the host port: before 7.26beta8 `"192.168.1.1:8080:80/tcp"` published port 192, and 7.26beta8 refuses it (see SKILL.md, Port Format).
+Never put an address in front of the host port: on CHR 7.24.5 `"192.168.1.1:8080:80/tcp"` published port 192, and 7.26beta8 refuses it (see SKILL.md, Port Format).
 
 Long-form object syntax:
 
