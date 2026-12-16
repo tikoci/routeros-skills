@@ -191,16 +191,19 @@ RouterOS's container loader has specific requirements for local tar files:
 
 1. **Single layer only** — multi-layer images are not supported
 2. **No gzip compression** — layers must be uncompressed tar
-3. **Docker v1 manifest format** — `manifest.json` + `config.json` + `layer.tar`
+3. **Docker v1 manifest format** — `manifest.json` + `config.json` + one layer tar
+4. **Name the layer `<sha256>.tar`** — the hex sha256 of the uncompressed layer tar, the same value as its `rootfs.diff_ids` entry. Of the layer paths tested on a hand-built single-layer tar, it is the only one that imported on all of 7.24.8, 7.25.3 and 7.26rc2
 
 ```text
 myimage.tar
-├── manifest.json    # [{"Config":"config.json","RepoTags":["name:tag"],"Layers":["layer.tar"]}]
-├── config.json      # {"architecture":"arm64","os":"linux","config":{...},"rootfs":{...}}
-└── layer.tar        # Uncompressed tar of the full filesystem
+├── manifest.json    # [{"Config":"config.json","RepoTags":["name:tag"],"Layers":["<sha256>.tar"]}]
+├── config.json      # {"architecture":"arm64","os":"linux","config":{...},"rootfs":{"type":"layers","diff_ids":["sha256:<sha256>"]}}
+└── <sha256>.tar     # Uncompressed tar of the full filesystem
 ```
 
-These constraints are the key difference from standard OCI images — most base images from public registries already meet requirement 1 and 2 via registry pull; local tar builds must satisfy all three.
+On 7.26rc2, RouterOS appears to take the layer's expected digest from the layer file's name, without `.tar`, and compare it with the layer's sha256. A layer stored as `layer/layer.tar` or `<sha256>/layer.tar` failed there with `layer digest mismatch`, even with a correct `diff_ids` entry, while 7.24.8 and 7.25.3 imported both. A top-level `layer.tar` was not tested; name the layer `<sha256>.tar` rather than rely on it. So a hand-built tar that imported on 7.25.3 failed on 7.26rc2. The same hand-built tar with its layer at `blobs/sha256/<sha256>` (the OCI-layout path) was refused with `unexpected layer` on all three. Separately, 7.25.1 refused the OCI-layout tar that a current `docker save` writes, with `no config found in manifest`. Measured on CHR x86 7.24.8, 7.25.3 and 7.26rc2 (container package, `device-mode container=yes`) by tikoci/centrs, whose fixture README has a byte-reproducible Python generator for the working layout ([`test/fixtures/container/README.md`](https://github.com/tikoci/centrs/blob/a6956d9ff9df9fdcfe941cff36206251f0488121/test/fixtures/container/README.md), [#90](https://github.com/tikoci/routeros-skills/issues/90)). The 7.26 changelog only says "container: improve import stability" (7.26beta7).
+
+These constraints are the key difference from standard OCI images — most base images from public registries already meet requirement 1 and 2 via registry pull; a hand-built local tar should follow all four. Only item 4 was measured across versions for this skill (one uncompressed layer; multi-layer and gzip archives were not part of that test).
 
 ## Container Lifecycle
 

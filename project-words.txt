@@ -357,6 +357,7 @@ SEO
 seqno
 sess
 SESSIONSTART
+SGR
 setsid
 setsockopt
 shm

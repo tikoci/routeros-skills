@@ -96,17 +96,15 @@ Each key under `services:` defines one container. Required property: `image`.
 
 ## Port Format — Two Styles
 
-RouterOS supports two port mapping string formats. Both are valid; new apps from 7.23beta2+ prefer the colon style.
+RouterOS reads two string styles, plus long (object) syntax. Built-in apps from 7.23beta2 use the colon style with `:tcp`. **Use `/udp` for UDP:** `host:container/udp` is the only string form that mapped UDP on every build tested (7.24.7, 7.25.2, 7.26beta7 and 7.26beta8).[^ports]
 
-**Never put an address in front of a port.** RouterOS takes the first octet as the published port and shifts every other field left. On CHR 7.24.5 x86, `"192.168.88.1:8088:8080/tcp:web"` became a live dstnat rule on `dst-port=192` with the label `8080/tcp`, and the colon style was parsed the same wrong way (checked at the parse layer). A field report on an RB5009 (7.22+) hit the slash-style case.[^ip-prefix] Only literal IPv4 prefixes were tested; whether a placeholder prefix such as `[accessIP]:` expands in a port string is unverified, so leave it out too. `/app` publishes ports on the router's own address. The manual's port syntax has no IP field either.[^manual-apps] The strict restraml schema still accepts the prefix ([tikoci/restraml#106](https://github.com/tikoci/restraml/issues/106)), so a green schema check doesn't catch it.
+**Never put an address in front of a port.** On CHR 7.24.5 x86, RouterOS took the first octet as the published port and shifted every other field left: `"192.168.88.1:8088:8080/tcp:web"` became a live dstnat rule on `dst-port=192` with the label `8080/tcp`, and the colon style was parsed the same wrong way (checked at the parse layer). A field report on an RB5009 (7.22+) hit the slash-style case.[^ip-prefix] 7.26beta8 refuses an IP prefix, and a `[placeholder]` in a port field, outright.[^ports] `/app` publishes ports on the router's own address. The manual's port syntax has no IP field either.[^manual-apps] The strict restraml schema rejects an IP prefix since [tikoci/restraml#107](https://github.com/tikoci/restraml/pull/107).
 
-### Old OCI-style (pre-7.23)
+### Slash style (all versions)
 
 ```text
 host_port:container_port[/tcp|/udp][:label]
 ```
-
-Examples:
 
 ```yaml
 ports:
@@ -115,20 +113,46 @@ ports:
   - "53:53/udp:dns"
 ```
 
-### New RouterOS style (7.23+)
+### Colon style (7.23+)
 
 ```text
-host_port:container_port[:label][:tcp|:udp]
+host_port:container_port[:label][:tcp]
 ```
-
-Protocol is appended with colon instead of slash:
 
 ```yaml
 ports:
   - "8080:80:web:tcp"
   - "8443:443:https:tcp"
-  - "53:53:dns:udp"
 ```
+
+Only a trailing `:tcp` is read as a protocol, and TCP is the default anyway. **A trailing `:udp` does not select UDP:** on each build tested (7.24.7, 7.25.2, 7.26beta7 and 7.26beta8), `8080:80:web:udp` showed a TCP mapping in the app's `firewall-redirects`, and in `8080:80:udp` the `udp` became the label and the mapping was TCP. On 7.26beta8 the live dst-nat rule was TCP as well.[^ports] Whether MikroTik meant `:udp` to work is unknown; no built-in app uses it.
+
+### Bare container port
+
+`8080` or `8080/tcp` mapped host port 8080 to container port 8080 on each build tested. `8080/udp` mapped TCP on 7.24.7, 7.25.2 and 7.26beta7, and UDP on 7.26beta8.[^ports]
+
+### Port ranges (7.26beta8+)
+
+7.26beta8 added ranges ("app - add port range support in app YAML"):
+
+```yaml
+ports:
+  - "8000-8010:8000-8010/udp:media"   # UDP range with a label
+  - "8000-8010:9000-9010"             # different ports, same length
+  - "8000-8010"                       # bare container range
+```
+
+Long syntax takes a range in both `target` and `published`. A range on one side only, ranges of unequal length and descending ranges are refused. On 7.24.7, 7.25.2 and 7.26beta7 a range was accepted, but the app's `firewall-redirects` held only its first port.[^ports]
+
+### What 7.26beta8 refuses
+
+7.26beta8 tightened the port parser. It refuses each of these, which 7.24.7, 7.25.2 and 7.26beta7 accepted but mapped wrongly:[^ports]
+
+- an IP prefix (see above);
+- a `[placeholder]` port such as `[accessPort]:80`, which made no redirect at all on the older builds;
+- port 0 or a port above 65535;
+- a one-sided, unequal or descending range;
+- a long-syntax entry without `published`, which got host port 0 on the older builds.
 
 ### Long-form (object) syntax
 
@@ -140,6 +164,8 @@ ports:
     name: web
     app_protocol: http
 ```
+
+Long syntax `protocol: udp` mapped UDP on 7.26beta8 and TCP on 7.24.7, 7.25.2 and 7.26beta7.[^ports] 7.26beta8 requires `published`.
 
 Name the intended web port `web`; otherwise RouterOS uses the first TCP mapping as the web port. The web port gets a UI URL, and with `use-https=yes` a reverse-proxy rule on the cloud hostname. If nothing listens on the web port inside the container, the app stays in `starting`.[^manual-apps]
 
@@ -159,7 +185,7 @@ RouterOS expands these placeholders at deploy time:
 | `[env:variable]`, `[env:service:variable]` | Another environment variable of the app or of one service |
 | `[secret:name]` | A value from the app-level `secrets:` section (see below) |
 
-The manual lists environment values and the default-credentials field as the places placeholders expand.[^manual-apps] Expansion in port strings and in config content isn't documented or verified; test it before relying on it.
+The manual lists environment values and the default-credentials field as the places placeholders expand.[^manual-apps] 7.26beta8 refuses a placeholder in a port field, and 7.24.7, 7.25.2 and 7.26beta7 made no redirect for one.[^ports] Expansion in config content isn't documented or verified; test it before relying on it.
 
 ## Secrets
 
@@ -291,7 +317,8 @@ Use `.editor.json` URLs for better autocompletion at the cost of less strict val
 ## Version History
 
 - **7.22**: Initial /app support with basic service properties
-- **7.23beta2**: New colon-style port format (`:tcp`/`:udp` suffix)
+- **7.23beta2**: New colon-style port format (`:label:tcp`)
+- **7.26beta8**: Port ranges, `/udp` on a bare container port and long-syntax `protocol: udp` honored; stricter port parser
 - **7.23+**: Additional service properties (`devices`, `expose`, `secrets`, `attach`)
 
 ## Common Mistakes
@@ -299,7 +326,7 @@ Use `.editor.json` URLs for better autocompletion at the cost of less strict val
 - **Assuming docker-compose compatibility** — not all properties are supported, some behave differently
 - **Using `version:` key** — RouterOS ignores it; not needed
 - **Mixing port format styles** in a single entry — each port string must use ONE style exclusively
-- **An IP address in a port string** — RouterOS publishes the first octet as the port (see [Port Format](#port-format--two-styles))
+- **An IP address in a port string** — on CHR 7.24.5 RouterOS published the first octet as the port; 7.26beta8 refuses the entry (see [Port Format](#port-format--two-styles))
 - **Editing an installed app's YAML to change a setting** — it wipes the app's volumes; use `environment=` or `/app/update`
 - **Secrets as literal `environment:` values** — custom-app YAML appears in `/export`; use `secrets:`
 - **Uppercase env var names required** in strict validation — use `*.editor.json` for mixed case
@@ -313,6 +340,7 @@ Use `.editor.json` URLs for better autocompletion at the cost of less strict val
 - MikroTik forum reference: <https://forum.mikrotik.com/t/amm0s-manual-for-custom-app-containers-7-22beta/268036/22>
 
 [^manual-apps]: MikroTik manual, [Apps](https://manual.mikrotik.com/docs/containers/apps/) (as of 2026-11-20): "Map ports", "Runtime placeholders", "Secrets" and the `use-https` notes.
+[^ports]: [#81](https://github.com/tikoci/routeros-skills/issues/81) and [tikoci/restraml#127](https://github.com/tikoci/restraml/pull/127): 58 port mappings sent through `/app/add` on CHR x86 7.24.7, 7.25.2, 7.26beta7 and 7.26beta8 (quickchr, container package), reading each app's `firewall-redirects`; on 7.26beta8 the dst-nat rules of an enabled app were checked too. Changelog: "app - add port range support in app YAML" (7.26beta8).
 [^ip-prefix]: [#36](https://github.com/tikoci/routeros-skills/issues/36): CHR 7.24.5 x86 lab (container package, ext4 app disk) reproducing the field report from [adelomer12/routeros-inverterscout](https://github.com/adelomer12/routeros-inverterscout) (RB5009, 7.22+). The `dst-port=192` rule, the colon-style parse, the `use-https` stall and the missing `yaml-url` were seen on the CHR; the `/container/stop`, redeploy and `/export` items are from the field report (["Gotchas we hit"](https://github.com/adelomer12/routeros-inverterscout#gotchas-we-hit)).
 [^t3code]: tikoci/app-t3code, [`AGENTS.md` "Gotchas"](https://github.com/tikoci/app-t3code/blob/037158bbf3c4776cf2be65b03e1d9a2536bceb67/AGENTS.md) and [`docs/research/2026-11-app-set-environment/README.md`](https://github.com/tikoci/app-t3code/blob/037158bbf3c4776cf2be65b03e1d9a2536bceb67/docs/research/2026-11-app-set-environment/README.md): disposable CHRs with an Alpine probe app that records volume recreation and restarts. All cases ran on 7.25.1 x86; 7.26beta5 repeated the append, comma-rejection and YAML-wipe cases.
 [^chr-app]: [#37](https://github.com/tikoci/routeros-skills/issues/37): quickchr 0.6.0, CHR 7.25.1 x86 (2026-11-20). `/console/inspect` showed no `yaml-url` under `/app/add`; an app added without `use-https` defaulted to `yes` and still read `wait for reverse proxy` after 150 s, then ran within about 16 s of `use-https=no`. Log: `routeros-tikoci-quickchr-cli/references/cli-grounding.md` §"/app on CHR".

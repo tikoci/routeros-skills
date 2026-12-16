@@ -149,7 +149,7 @@ configs:
 
 ## Port Format Examples
 
-Old OCI style (all RouterOS versions):
+Slash style (all RouterOS versions):
 
 ```yaml
 ports:
@@ -157,17 +157,28 @@ ports:
   - "8080:80/tcp"                      # Explicit tcp
   - "53:53/udp"                        # UDP
   - "8080:80/tcp:web"                  # With label
+  - "53:53/udp:dns"                    # UDP with label
 ```
 
-New RouterOS style (7.23+):
+Colon style (7.23+):
 
 ```yaml
 ports:
   - "8080:80:web:tcp"                  # Label then protocol
-  - "53:53:dns:udp"                    # UDP with label
 ```
 
-Never put an address in front of the host port: `"192.168.1.1:8080:80/tcp"` publishes port 192 (see SKILL.md, Port Format).
+Use `/udp` for UDP: a trailing `:udp` (`"53:53:dns:udp"`) was accepted but mapped TCP on each build tested (7.24.7, 7.25.2, 7.26beta7, 7.26beta8; see SKILL.md, Port Format).
+
+Ranges and bare container ports (7.26beta8+ for ranges and for `/udp` on a bare port):
+
+```yaml
+ports:
+  - "8000-8010:8000-8010/udp:media"      # UDP range with a label
+  - "8000-8010:9000-9010"              # Shifted range, same length
+  - "8080"                             # Container port 8080 on host port 8080
+```
+
+Never put an address in front of the host port: on CHR 7.24.5 `"192.168.1.1:8080:80/tcp"` published port 192 ([#36](https://github.com/tikoci/routeros-skills/issues/36)), and 7.26beta8 refuses it (see SKILL.md, Port Format).
 
 Long-form object syntax:
 
