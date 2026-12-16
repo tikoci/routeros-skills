@@ -353,8 +353,10 @@ terminal:
   tikoci/centrs's `extractCommandOutput` reads replies this way, and its
   fixture holds the raw captures.[^console-framing]
 - **Output wraps at the reported width, and the console always breaks the line.**
-  The console counts one position per printed value. The count resets at the
-  value's CRLF and at any CR; a bare LF inside the value keeps it. The console
+  Measured at 80, 200 and 512 columns on CHR 7.23.8 and 7.24.5: the console
+  counts one position per printed character (0x01 included). The count resets
+  at the value's CRLF and at any CR; a bare LF inside the value keeps it. BS
+  moves it back one; BEL, VT, FF, DEL and escape sequences add nothing. The console
   emits a CRLF when the count reaches `cols + 1`, then every `cols`, so at 512
   columns a long line breaks after 513 characters and then after every 512.
   A line that ends exactly on a wrap point (513, 1025 … at 512 columns) still

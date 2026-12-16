@@ -142,17 +142,17 @@ ports:
   - "8000-8010"                       # bare container range
 ```
 
-Long syntax takes a range in both `target` and `published`. A range on one side only, ranges of unequal length and descending ranges are refused. Before 7.26beta8 a range was accepted, but only its first port was forwarded.[^ports]
+Long syntax takes a range in both `target` and `published`. A range on one side only, ranges of unequal length and descending ranges are refused. On 7.24.7, 7.25.2 and 7.26beta7 a range was accepted, but the app's `firewall-redirects` held only its first port.[^ports]
 
 ### What 7.26beta8 refuses
 
-7.26beta8 tightened the port parser. It refuses each of these, which older versions accepted but mapped wrongly:[^ports]
+7.26beta8 tightened the port parser. It refuses each of these, which 7.24.7, 7.25.2 and 7.26beta7 accepted but mapped wrongly:[^ports]
 
 - an IP prefix (see above);
-- a `[placeholder]` port such as `[accessPort]:80`, which made no redirect at all before;
+- a `[placeholder]` port such as `[accessPort]:80`, which made no redirect at all on the older builds;
 - port 0 or a port above 65535;
 - a one-sided, unequal or descending range;
-- a long-syntax entry without `published`, which got host port 0 before.
+- a long-syntax entry without `published`, which got host port 0 on the older builds.
 
 ### Long-form (object) syntax
 
@@ -165,7 +165,7 @@ ports:
     app_protocol: http
 ```
 
-Long syntax `protocol: udp` maps UDP only from 7.26beta8; before it the mapping was TCP.[^ports] From 7.26beta8 `published` is required.
+Long syntax `protocol: udp` mapped UDP on 7.26beta8 and TCP on 7.24.7, 7.25.2 and 7.26beta7.[^ports] 7.26beta8 requires `published`.
 
 Name the intended web port `web`; otherwise RouterOS uses the first TCP mapping as the web port. The web port gets a UI URL, and with `use-https=yes` a reverse-proxy rule on the cloud hostname. If nothing listens on the web port inside the container, the app stays in `starting`.[^manual-apps]
 
@@ -185,7 +185,7 @@ RouterOS expands these placeholders at deploy time:
 | `[env:variable]`, `[env:service:variable]` | Another environment variable of the app or of one service |
 | `[secret:name]` | A value from the app-level `secrets:` section (see below) |
 
-The manual lists environment values and the default-credentials field as the places placeholders expand.[^manual-apps] 7.26beta8 refuses a placeholder in a port field, and older versions made no redirect for one.[^ports] Expansion in config content isn't documented or verified; test it before relying on it.
+The manual lists environment values and the default-credentials field as the places placeholders expand.[^manual-apps] 7.26beta8 refuses a placeholder in a port field, and 7.24.7, 7.25.2 and 7.26beta7 made no redirect for one.[^ports] Expansion in config content isn't documented or verified; test it before relying on it.
 
 ## Secrets
 
