@@ -42,6 +42,16 @@
 
 Reference for `/ip/firewall/filter`, `/ip/firewall/nat`, and `/ip/firewall/mangle` REST endpoints. Response shapes from docs — not lab-verified unless noted.
 
+Examples use two shell variables. Set them for your router first:
+
+```sh
+REST=http://192.168.88.1/rest   # http(s)://<router>[:<port>]/rest
+AUTH='admin:<password>'         # user:password, sent as HTTP Basic
+```
+
+- **Hardware:** a device with the [default configuration](https://manual.mikrotik.com/docs/getting-started/configuration-management/default-configurations/) answers on `192.168.88.1`. The [REST API](https://manual.mikrotik.com/docs/developer-guides/rest-api/) is served by the `/ip/service` `www` (`http://`) and `www-ssl` (`https://`) services; add `:<port>` when the service is not on 80 or 443. Use the device's own credentials: later models ship with a [unique `admin` password](https://manual.mikrotik.com/docs/getting-started/configuration-management/default-configuration-passwords/) on the sticker, and earlier ones with none.
+- **CHR:** CHR has no default configuration and no `192.168.88.1`: use the address and port you reach it on. A fresh CHR has `admin` with an empty password (`AUTH=admin:`). For a quickchr CHR, `quickchr inspect <name> --json` gives both: `.services["rest-api"].url` for `REST` and `.services["rest-api"].auth.basic` for `AUTH` (see [routeros-tikoci-quickchr-cli](../../routeros-tikoci-quickchr-cli/SKILL.md)).
+
 ## ⚠️ RULE ORDERING — READ THIS FIRST
 
 **Rules are evaluated in order. First match wins (filter/NAT). PUT appends to the END.**
@@ -50,12 +60,12 @@ This is the #1 agent mistake: adding a rule via PUT without `place-before`, caus
 
 ```bash
 # WRONG — rule lands at the end, after "drop all"
-curl -u admin: -X PUT http://HOST:PORT/rest/ip/firewall/filter \
+curl -u "$AUTH" -X PUT "$REST/ip/firewall/filter" \
   -H "content-type: application/json" \
   -d '{"chain":"input","action":"accept","dst-port":"80","protocol":"tcp"}'
 
 # RIGHT — insert before a specific rule (e.g., the drop-all rule *5)
-curl -u admin: -X PUT http://HOST:PORT/rest/ip/firewall/filter \
+curl -u "$AUTH" -X PUT "$REST/ip/firewall/filter" \
   -H "content-type: application/json" \
   -d '{"chain":"input","action":"accept","dst-port":"80","protocol":"tcp","place-before":"*5"}'
 ```
@@ -96,7 +106,7 @@ Three built-in chains (cannot be deleted):
 
 ```bash
 # All filter rules (ordered array)
-curl -u admin: http://HOST:PORT/rest/ip/firewall/filter
+curl -u "$AUTH" "$REST/ip/firewall/filter"
 ```
 
 Response — JSON array, each element is a rule object:
@@ -134,19 +144,19 @@ Response — JSON array, each element is a rule object:
 
 ```bash
 # Filter by chain
-curl -u admin: 'http://HOST:PORT/rest/ip/firewall/filter?chain=input'
+curl -u "$AUTH" "$REST/ip/firewall/filter?chain=input"
 
 # Select specific fields only
-curl -u admin: 'http://HOST:PORT/rest/ip/firewall/filter?.proplist=.id,chain,action,comment'
+curl -u "$AUTH" "$REST/ip/firewall/filter?.proplist=.id,chain,action,comment"
 
 # Combine filter + proplist
-curl -u admin: 'http://HOST:PORT/rest/ip/firewall/filter?chain=forward&.proplist=.id,action,comment,disabled'
+curl -u "$AUTH" "$REST/ip/firewall/filter?chain=forward&.proplist=.id,action,comment,disabled"
 ```
 
 ### GET — Single Rule by ID
 
 ```bash
-curl -u admin: http://HOST:PORT/rest/ip/firewall/filter/*1
+curl -u "$AUTH" "$REST/ip/firewall/filter/*1"
 ```
 
 Returns a single JSON object (not array).
@@ -155,7 +165,7 @@ Returns a single JSON object (not array).
 
 ```bash
 # Accept TCP port 80 on input chain (appends to END — see ordering warning above)
-curl -u admin: -X PUT http://HOST:PORT/rest/ip/firewall/filter \
+curl -u "$AUTH" -X PUT "$REST/ip/firewall/filter" \
   -H "content-type: application/json" \
   -d '{"chain":"input","action":"accept","dst-port":"80","protocol":"tcp","comment":"allow HTTP"}'
 ```
@@ -178,7 +188,7 @@ Response — the created rule object with `.id`:
 
 ```bash
 # Insert BEFORE rule *5 (e.g., before drop-all)
-curl -u admin: -X PUT http://HOST:PORT/rest/ip/firewall/filter \
+curl -u "$AUTH" -X PUT "$REST/ip/firewall/filter" \
   -H "content-type: application/json" \
   -d '{"chain":"input","action":"accept","dst-port":"443","protocol":"tcp","place-before":"*5"}'
 ```
@@ -189,12 +199,12 @@ curl -u admin: -X PUT http://HOST:PORT/rest/ip/firewall/filter \
 
 ```bash
 # Disable rule *A
-curl -u admin: -X PATCH http://HOST:PORT/rest/ip/firewall/filter/*A \
+curl -u "$AUTH" -X PATCH "$REST/ip/firewall/filter/*A" \
   -H "content-type: application/json" \
   -d '{"disabled":"true"}'
 
 # Change action
-curl -u admin: -X PATCH http://HOST:PORT/rest/ip/firewall/filter/*A \
+curl -u "$AUTH" -X PATCH "$REST/ip/firewall/filter/*A" \
   -H "content-type: application/json" \
   -d '{"action":"reject"}'
 ```
@@ -202,7 +212,7 @@ curl -u admin: -X PATCH http://HOST:PORT/rest/ip/firewall/filter/*A \
 ### DELETE — Remove Rule
 
 ```bash
-curl -u admin: -X DELETE http://HOST:PORT/rest/ip/firewall/filter/*A
+curl -u "$AUTH" -X DELETE "$REST/ip/firewall/filter/*A"
 ```
 
 Returns empty body on success (HTTP 204).
@@ -258,24 +268,24 @@ Two common built-in chains:
 ### GET — List NAT Rules
 
 ```bash
-curl -u admin: http://HOST:PORT/rest/ip/firewall/nat
+curl -u "$AUTH" "$REST/ip/firewall/nat"
 ```
 
 ### PUT — Add NAT Rule
 
 ```bash
 # Masquerade — most common srcnat rule (dynamic source NAT)
-curl -u admin: -X PUT http://HOST:PORT/rest/ip/firewall/nat \
+curl -u "$AUTH" -X PUT "$REST/ip/firewall/nat" \
   -H "content-type: application/json" \
   -d '{"chain":"srcnat","action":"masquerade","out-interface":"ether1","comment":"NAT outbound"}'
 
 # Destination NAT — forward port 8080 to internal server
-curl -u admin: -X PUT http://HOST:PORT/rest/ip/firewall/nat \
+curl -u "$AUTH" -X PUT "$REST/ip/firewall/nat" \
   -H "content-type: application/json" \
   -d '{"chain":"dstnat","action":"dst-nat","dst-port":"8080","protocol":"tcp","to-addresses":"192.168.88.100","to-ports":"80"}'
 
 # Source NAT — static source mapping
-curl -u admin: -X PUT http://HOST:PORT/rest/ip/firewall/nat \
+curl -u "$AUTH" -X PUT "$REST/ip/firewall/nat" \
   -H "content-type: application/json" \
   -d '{"chain":"srcnat","action":"src-nat","src-address":"192.168.88.0/24","to-addresses":"203.0.113.1"}'
 ```
@@ -321,17 +331,17 @@ Same verb mapping as filter. All CRUD operations work identically.
 
 ```bash
 # Mark connections from a specific source
-curl -u admin: -X PUT http://HOST:PORT/rest/ip/firewall/mangle \
+curl -u "$AUTH" -X PUT "$REST/ip/firewall/mangle" \
   -H "content-type: application/json" \
   -d '{"chain":"forward","action":"mark-connection","src-address":"192.168.88.100","connection-state":"new","new-connection-mark":"client1_conn"}'
 
 # Mark packets belonging to that connection
-curl -u admin: -X PUT http://HOST:PORT/rest/ip/firewall/mangle \
+curl -u "$AUTH" -X PUT "$REST/ip/firewall/mangle" \
   -H "content-type: application/json" \
   -d '{"chain":"forward","action":"mark-packet","connection-mark":"client1_conn","new-packet-mark":"client1_pkt","passthrough":"true"}'
 
 # Mark routing (for policy routing)
-curl -u admin: -X PUT http://HOST:PORT/rest/ip/firewall/mangle \
+curl -u "$AUTH" -X PUT "$REST/ip/firewall/mangle" \
   -H "content-type: application/json" \
   -d '{"chain":"prerouting","action":"mark-routing","src-address":"192.168.88.0/24","new-routing-mark":"via_isp2"}'
 ```
@@ -377,16 +387,16 @@ All firewall entries use `*HEX` format IDs (e.g., `*1`, `*A`, `*1F`).
 
 ```bash
 # Find rule ID by filtering
-curl -u admin: 'http://HOST:PORT/rest/ip/firewall/filter?chain=input&action=drop&.proplist=.id,comment'
+curl -u "$AUTH" "$REST/ip/firewall/filter?chain=input&action=drop&.proplist=.id,comment"
 # → [{ ".id": "*5", "comment": "defconf: drop all" }]
 
 # Use ID in PATCH
-curl -u admin: -X PATCH http://HOST:PORT/rest/ip/firewall/filter/*5 \
+curl -u "$AUTH" -X PATCH "$REST/ip/firewall/filter/*5" \
   -H "content-type: application/json" \
   -d '{"disabled":"true"}'
 
 # Use ID in DELETE
-curl -u admin: -X DELETE http://HOST:PORT/rest/ip/firewall/filter/*5
+curl -u "$AUTH" -X DELETE "$REST/ip/firewall/filter/*5"
 ```
 
 IDs are stable across reboots. They are assigned incrementally but gaps appear when rules are deleted. **Never hardcode IDs** — always query first.
@@ -400,29 +410,28 @@ IDs are stable across reboots. They are assigned incrementally but gaps appear w
 Build the standard "protect the router" ruleset in correct order:
 
 ```bash
-BASE="http://HOST:PORT/rest/ip/firewall/filter"
-AUTH="-u admin:"
+BASE="$REST/ip/firewall/filter"
 CT="content-type: application/json"
 
 # 1. Accept established/related (first rule)
-curl $AUTH -X PUT $BASE -H "$CT" \
+curl -u "$AUTH" -X PUT "$BASE" -H "$CT" \
   -d '{"chain":"input","action":"accept","connection-state":"established,related","comment":"accept established,related"}'
 # Returns .id, e.g. *1
 
 # 2. Drop invalid connections
-curl $AUTH -X PUT $BASE -H "$CT" \
+curl -u "$AUTH" -X PUT "$BASE" -H "$CT" \
   -d '{"chain":"input","action":"drop","connection-state":"invalid","comment":"drop invalid"}'
 
 # 3. Accept ICMP
-curl $AUTH -X PUT $BASE -H "$CT" \
+curl -u "$AUTH" -X PUT "$BASE" -H "$CT" \
   -d '{"chain":"input","action":"accept","protocol":"icmp","comment":"accept ICMP"}'
 
 # 4. Accept from LAN
-curl $AUTH -X PUT $BASE -H "$CT" \
+curl -u "$AUTH" -X PUT "$BASE" -H "$CT" \
   -d '{"chain":"input","action":"accept","src-address":"192.168.88.0/24","comment":"accept LAN"}'
 
 # 5. Drop everything else (LAST rule)
-curl $AUTH -X PUT $BASE -H "$CT" \
+curl -u "$AUTH" -X PUT "$BASE" -H "$CT" \
   -d '{"chain":"input","action":"drop","comment":"drop all other input"}'
 ```
 
@@ -432,11 +441,11 @@ curl $AUTH -X PUT $BASE -H "$CT" \
 
 ```bash
 # Step 1: Find the drop-all rule
-curl -u admin: 'http://HOST:PORT/rest/ip/firewall/filter?chain=input&action=drop&.proplist=.id,comment'
+curl -u "$AUTH" "$REST/ip/firewall/filter?chain=input&action=drop&.proplist=.id,comment"
 # → [{"".id":"*5","comment":"drop all other input"}]
 
 # Step 2: Insert new rule BEFORE the drop-all
-curl -u admin: -X PUT http://HOST:PORT/rest/ip/firewall/filter \
+curl -u "$AUTH" -X PUT "$REST/ip/firewall/filter" \
   -H "content-type: application/json" \
   -d '{"chain":"input","action":"accept","dst-port":"8291","protocol":"tcp","comment":"allow WinBox","place-before":"*5"}'
 ```
@@ -444,7 +453,7 @@ curl -u admin: -X PUT http://HOST:PORT/rest/ip/firewall/filter \
 ### Pattern 3: Masquerade for NAT
 
 ```bash
-curl -u admin: -X PUT http://HOST:PORT/rest/ip/firewall/nat \
+curl -u "$AUTH" -X PUT "$REST/ip/firewall/nat" \
   -H "content-type: application/json" \
   -d '{"chain":"srcnat","action":"masquerade","out-interface":"ether1","comment":"masquerade outbound"}'
 ```
@@ -452,7 +461,7 @@ curl -u admin: -X PUT http://HOST:PORT/rest/ip/firewall/nat \
 ### Pattern 4: Port Forwarding (dst-nat)
 
 ```bash
-curl -u admin: -X PUT http://HOST:PORT/rest/ip/firewall/nat \
+curl -u "$AUTH" -X PUT "$REST/ip/firewall/nat" \
   -H "content-type: application/json" \
   -d '{"chain":"dstnat","action":"dst-nat","dst-port":"8080","protocol":"tcp","to-addresses":"192.168.88.100","to-ports":"80","comment":"forward 8080 to web server"}'
 ```
@@ -461,12 +470,12 @@ curl -u admin: -X PUT http://HOST:PORT/rest/ip/firewall/nat \
 
 ```bash
 # Mark connections from specific host
-curl -u admin: -X PUT http://HOST:PORT/rest/ip/firewall/mangle \
+curl -u "$AUTH" -X PUT "$REST/ip/firewall/mangle" \
   -H "content-type: application/json" \
   -d '{"chain":"forward","action":"mark-connection","src-address":"192.168.88.100","connection-state":"new","new-connection-mark":"client1_conn","comment":"mark client1 connections"}'
 
 # Mark packets in those connections
-curl -u admin: -X PUT http://HOST:PORT/rest/ip/firewall/mangle \
+curl -u "$AUTH" -X PUT "$REST/ip/firewall/mangle" \
   -H "content-type: application/json" \
   -d '{"chain":"forward","action":"mark-packet","connection-mark":"client1_conn","new-packet-mark":"client1_pkt","passthrough":"true","comment":"mark client1 packets"}'
 ```
@@ -509,12 +518,12 @@ Values: `icmp-no-route` (default), `icmp-admin-prohibited`, `icmp-port-unreachab
 
 ```bash
 # Add address to list
-curl -u admin: -X PUT http://HOST:PORT/rest/ip/firewall/address-list \
+curl -u "$AUTH" -X PUT "$REST/ip/firewall/address-list" \
   -H "content-type: application/json" \
   -d '{"list":"blocked","address":"10.0.0.100","comment":"blocked host"}'
 
 # List entries
-curl -u admin: http://HOST:PORT/rest/ip/firewall/address-list
+curl -u "$AUTH" "$REST/ip/firewall/address-list"
 ```
 
 ---
