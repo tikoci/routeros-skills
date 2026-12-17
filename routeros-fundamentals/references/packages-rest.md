@@ -20,6 +20,16 @@
 
 Lab-verified against CHR 7.22.1 (x86_64). All responses confirmed via curl.
 
+Examples use two shell variables. Set them for your router first:
+
+```sh
+REST=http://192.168.88.1/rest   # http(s)://<router>[:<port>]/rest
+AUTH='admin:<password>'         # user:password, sent as HTTP Basic
+```
+
+- **Hardware:** a device with the [default configuration](https://manual.mikrotik.com/docs/getting-started/configuration-management/default-configurations/) answers on `192.168.88.1`. The [REST API](https://manual.mikrotik.com/docs/developer-guides/rest-api/) is served by the `/ip/service` `www` (`http://`) and `www-ssl` (`https://`) services; add `:<port>` when the service is not on 80 or 443. Use the device's own credentials: later models ship with a [unique `admin` password](https://manual.mikrotik.com/docs/getting-started/configuration-management/default-configuration-passwords/) on the sticker, and earlier ones with none.
+- **CHR:** CHR has no default configuration and no `192.168.88.1`: use the address and port you reach it on. A fresh CHR has `admin` with an empty password (`AUTH=admin:`). For a quickchr CHR, `quickchr inspect <name> --json` gives both: `.services["rest-api"].url` for `REST` and `.services["rest-api"].auth.basic` for `AUTH` (see [routeros-tikoci-quickchr-cli](../../routeros-tikoci-quickchr-cli/SKILL.md)).
+
 ## Package Object Shape
 
 `GET /rest/system/package` returns a JSON array. Each element:
@@ -62,7 +72,7 @@ These 12 packages are built into the CHR image — no SCP upload or download nee
 Returns all visible packages.
 
 ```bash
-curl -s -u admin: http://127.0.0.1:9100/rest/system/package
+curl -s -u "$AUTH" "$REST/system/package"
 ```
 
 ### GET /rest/system/package/update
@@ -70,7 +80,7 @@ curl -s -u admin: http://127.0.0.1:9100/rest/system/package
 Returns update channel and installed version.
 
 ```bash
-curl -s -u admin: http://127.0.0.1:9100/rest/system/package/update
+curl -s -u "$AUTH" "$REST/system/package/update"
 ```
 
 Before check-for-updates:
@@ -90,7 +100,7 @@ After check-for-updates adds `latest-version` and `status`:
 **Async command** — returns a progressive-status array with `.section` indices:
 
 ```bash
-curl -s -u admin: http://127.0.0.1:9100/rest/system/package/update/check-for-updates \
+curl -s -u "$AUTH" "$REST/system/package/update/check-for-updates" \
   -X POST -H "Content-Type: application/json" -d '{}'
 ```
 
@@ -106,7 +116,7 @@ curl -s -u admin: http://127.0.0.1:9100/rest/system/package/update/check-for-upd
 ### POST /rest/system/package/enable
 
 ```bash
-curl -s -u admin: http://127.0.0.1:9100/rest/system/package/enable \
+curl -s -u "$AUTH" "$REST/system/package/enable" \
   -X POST -H "Content-Type: application/json" -d '{"numbers":"container"}'
 ```
 
@@ -115,7 +125,7 @@ Response: `[]` (empty array = success). Sets `scheduled="scheduled for enable"` 
 ### POST /rest/system/package/disable
 
 ```bash
-curl -s -u admin: http://127.0.0.1:9100/rest/system/package/disable \
+curl -s -u "$AUTH" "$REST/system/package/disable" \
   -X POST -H "Content-Type: application/json" -d '{"numbers":"container"}'
 ```
 
@@ -126,7 +136,7 @@ Response: `[]` (empty array = success). Sets `scheduled="scheduled for disable"`
 Triggers reboot **and** applies all scheduled package changes.
 
 ```bash
-curl -s -u admin: http://127.0.0.1:9100/rest/system/package/apply-changes \
+curl -s -u "$AUTH" "$REST/system/package/apply-changes" \
   -X POST -H "Content-Type: application/json" -d '{}'
 ```
 

@@ -14,6 +14,16 @@
 
 > Lab-verified on CHR 7.22.1 (x86_64). Every response shape below was captured via `curl` against a running instance.
 
+Examples use two shell variables. Set them for your router first:
+
+```sh
+REST=http://192.168.88.1/rest   # http(s)://<router>[:<port>]/rest
+AUTH='admin:<password>'         # user:password, sent as HTTP Basic
+```
+
+- **Hardware:** a device with the [default configuration](https://manual.mikrotik.com/docs/getting-started/configuration-management/default-configurations/) answers on `192.168.88.1`. The [REST API](https://manual.mikrotik.com/docs/developer-guides/rest-api/) is served by the `/ip/service` `www` (`http://`) and `www-ssl` (`https://`) services; add `:<port>` when the service is not on 80 or 443. Use the device's own credentials: later models ship with a [unique `admin` password](https://manual.mikrotik.com/docs/getting-started/configuration-management/default-configuration-passwords/) on the sticker, and earlier ones with none.
+- **CHR:** CHR has no default configuration and no `192.168.88.1`: use the address and port you reach it on. A fresh CHR has `admin` with an empty password (`AUTH=admin:`). For a quickchr CHR, `quickchr inspect <name> --json` gives both: `.services["rest-api"].url` for `REST` and `.services["rest-api"].auth.basic` for `AUTH` (see [routeros-tikoci-quickchr-cli](../../routeros-tikoci-quickchr-cli/SKILL.md)).
+
 ## CHR License Tiers
 
 | Level | Throughput Limit | Notes |
@@ -63,7 +73,7 @@ Standard RouterOS key-value text output with whitespace padding.
 #### Missing credentials — HTTP 400
 
 ```bash
-curl -u admin: http://127.0.0.1:9100/rest/system/license/renew \
+curl -u "$AUTH" "$REST/system/license/renew" \
   -X POST -H "Content-Type: application/json" \
   -d '{"level":"p1"}'
 ```
@@ -77,7 +87,7 @@ Immediate response, no blocking.
 #### Bad credentials — HTTP 200
 
 ```bash
-curl -u admin: http://127.0.0.1:9100/rest/system/license/renew \
+curl -u "$AUTH" "$REST/system/license/renew" \
   -X POST -H "Content-Type: application/json" \
   -d '{"account":"user@example.com","password":"wrong","level":"p1","duration":"10s"}'
 ```
@@ -95,7 +105,7 @@ Takes ~2–5s to contact the server and receive the rejection.
 #### Successful renewal — HTTP 200
 
 ```bash
-curl -u admin: http://127.0.0.1:9100/rest/system/license/renew \
+curl -u "$AUTH" "$REST/system/license/renew" \
   -X POST -H "Content-Type: application/json" \
   -d '{"account":"valid@example.com","password":"correct","level":"p1","duration":"10s"}'
 ```
