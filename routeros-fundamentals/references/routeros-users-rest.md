@@ -38,7 +38,22 @@
 - User Settings — /rest/user/settings
 - Gotchas
 
-Reference for `/user`, `/user/group`, and `/user/ssh-keys` REST endpoints. Response shapes from docs and quickchr `provision.ts` patterns. Curl examples assume CHR on `127.0.0.1:9100` with default `admin:` credentials.
+Reference for `/user`, `/user/group`, and `/user/ssh-keys` REST endpoints. Response shapes from docs and quickchr `provision.ts` patterns.
+
+Examples use two shell variables. Set them for your router first:
+
+```sh
+REST=http://192.168.88.1/rest   # http(s)://<router>[:<port>]/rest
+AUTH='admin:<password>'         # user:password, sent as HTTP Basic
+```
+
+To keep a real password out of shell history, read it instead of typing it into the assignment: `IFS= read -rs PW && AUTH="admin:$PW"` (bash and zsh).
+
+- **Service:** the [REST API](https://manual.mikrotik.com/docs/developer-guides/rest-api/) runs on the `/ip/service` `www` service (`http://`) and the `www-ssl` service (`https://`, which needs a certificate); the one you use must be enabled. Add `:<port>` when it is not on its scheme's default port (80 for `http`, 443 for `https`). Basic authentication sends the password with every request, so use `http://` only on an isolated network or inside an encrypted tunnel, and HTTPS everywhere else.
+- **Hardware:** most [default configurations](https://manual.mikrotik.com/docs/getting-started/configuration-management/default-configurations/) put the router on `192.168.88.1`; the LTE CPE one uses `192.168.188.1`. Use the device's own credentials: later models ship with a [unique `admin` password](https://manual.mikrotik.com/docs/getting-started/configuration-management/default-configuration-passwords/) on the sticker, and earlier ones typically had none.
+- **CHR:** CHR has no default configuration and no `192.168.88.1`. A stock CHR runs a DHCP client on `ether1` and logs in as `admin` with no password, so `AUTH=admin:` ([CHR first login](https://manual.mikrotik.com/docs/getting-started/installation-and-upgrade/install/chr-installation/#first-login)); a cloud image can differ. For a quickchr CHR, `quickchr inspect <name> --json` gives both: `.services["rest-api"].url` for `REST` and `.services["rest-api"].auth.basic` for `AUTH` (see [routeros-tikoci-quickchr-cli](../../routeros-tikoci-quickchr-cli/SKILL.md)).
+
+The service, hardware and CHR notes follow the MikroTik manual pages linked above, read in December 2026; they were not re-checked on a router.
 
 **(from docs, not lab-verified)** unless otherwise noted.
 
@@ -63,7 +78,7 @@ Reference for `/user`, `/user/group`, and `/user/ssh-keys` REST endpoints. Respo
 ### GET /rest/user — List All Users
 
 ```bash
-curl -s -u admin: http://127.0.0.1:9100/rest/user
+curl -s -u "$AUTH" "$REST/user"
 ```
 
 ```json
@@ -83,7 +98,7 @@ curl -s -u admin: http://127.0.0.1:9100/rest/user
 ### GET /rest/user/*ID — Single User
 
 ```bash
-curl -s -u admin: http://127.0.0.1:9100/rest/user/*1
+curl -s -u "$AUTH" "$REST/user/*1"
 ```
 
 Returns a single JSON object (not array).
@@ -91,7 +106,7 @@ Returns a single JSON object (not array).
 ### PUT /rest/user — Create User
 
 ```bash
-curl -s -u admin: -X PUT http://127.0.0.1:9100/rest/user \
+curl -s -u "$AUTH" -X PUT "$REST/user" \
   --data '{"name":"quickchr","password":"s3cret","group":"full"}' \
   -H "content-type: application/json"
 ```
@@ -131,7 +146,7 @@ Success returns the created object with all its properties (HTTP 201):
 Equivalent to PUT. quickchr uses this form in `provision.ts`:
 
 ```bash
-curl -s -u admin: -X POST http://127.0.0.1:9100/rest/user/add \
+curl -s -u "$AUTH" -X POST "$REST/user/add" \
   --data '{"name":"quickchr","password":"s3cret","group":"full"}' \
   -H "content-type: application/json"
 ```
@@ -141,7 +156,7 @@ Returns `{"ret":"*2"}` (the `.id` of the created user) on success. This differs 
 ### PATCH /rest/user/*ID — Update User
 
 ```bash
-curl -s -u admin: -X PATCH http://127.0.0.1:9100/rest/user/*1 \
+curl -s -u "$AUTH" -X PATCH "$REST/user/*1" \
   --data '{"comment":"managed by quickchr"}' \
   -H "content-type: application/json"
 ```
@@ -151,7 +166,7 @@ Returns the updated user object on success.
 #### Disable a User
 
 ```bash
-curl -s -u admin: -X PATCH http://127.0.0.1:9100/rest/user/*1 \
+curl -s -u "$AUTH" -X PATCH "$REST/user/*1" \
   --data '{"disabled":"yes"}' \
   -H "content-type: application/json"
 ```
@@ -161,7 +176,7 @@ curl -s -u admin: -X PATCH http://127.0.0.1:9100/rest/user/*1 \
 ### DELETE /rest/user/*ID — Remove User
 
 ```bash
-curl -s -u admin: -X DELETE http://127.0.0.1:9100/rest/user/*2
+curl -s -u "$AUTH" -X DELETE "$REST/user/*2"
 ```
 
 Empty response on success. Returns `{"error":404,"message":"Not Found"}` if already deleted.
@@ -171,7 +186,7 @@ Empty response on success. Returns `{"error":404,"message":"Not Found"}` if alre
 ### POST /rest/user/disable — Disable by Number/Name
 
 ```bash
-curl -s -u admin: -X POST http://127.0.0.1:9100/rest/user/disable \
+curl -s -u "$AUTH" -X POST "$REST/user/disable" \
   --data '{"numbers":"*1"}' \
   -H "content-type: application/json"
 ```
@@ -179,7 +194,7 @@ curl -s -u admin: -X POST http://127.0.0.1:9100/rest/user/disable \
 ### POST /rest/user/enable — Re-enable
 
 ```bash
-curl -s -u admin: -X POST http://127.0.0.1:9100/rest/user/enable \
+curl -s -u "$AUTH" -X POST "$REST/user/enable" \
   --data '{"numbers":"*1"}' \
   -H "content-type: application/json"
 ```
@@ -188,15 +203,15 @@ curl -s -u admin: -X POST http://127.0.0.1:9100/rest/user/enable \
 
 ### Change Own Password — POST /rest/password
 
-Changes the password of the **currently authenticated** user:
+Changes the password of the **currently authenticated** user. `old-password` is that user's current password (empty only for an account that has none, such as a fresh CHR `admin`):
 
 ```bash
-curl -s -u admin: -X POST http://127.0.0.1:9100/rest/password \
-  --data '{"old-password":"","new-password":"N3w","confirm-new-password":"N3w"}' \
+curl -s -u "$AUTH" -X POST "$REST/password" \
+  --data '{"old-password":"<current>","new-password":"N3w","confirm-new-password":"N3w"}' \
   -H "content-type: application/json"
 ```
 
-Returns `[]` on success. (from docs)
+Returns `[]` on success. (from docs) After it succeeds, set `AUTH` to the new password before running the later examples as that user.
 
 **Note:** This is `/rest/password` — NOT `/rest/user/password`. It changes the calling user's own password.
 
@@ -205,7 +220,7 @@ Returns `[]` on success. (from docs)
 To set a password on another user (requires `policy` permission in the caller's group):
 
 ```bash
-curl -s -u admin: -X PATCH http://127.0.0.1:9100/rest/user/*2 \
+curl -s -u "$AUTH" -X PATCH "$REST/user/*2" \
   --data '{"password":"newpass"}' \
   -H "content-type: application/json"
 ```
@@ -215,7 +230,7 @@ curl -s -u admin: -X PATCH http://127.0.0.1:9100/rest/user/*2 \
 Forces the user to change password on next CLI/Winbox/SSH login:
 
 ```bash
-curl -s -u admin: -X POST http://127.0.0.1:9100/rest/user/expire-password \
+curl -s -u "$AUTH" -X POST "$REST/user/expire-password" \
   --data '{"numbers":"*2"}' \
   -H "content-type: application/json"
 ```
@@ -247,7 +262,7 @@ Do NOT add workarounds for `expired: true` on REST paths. If early REST response
 ### GET /rest/user/group — List Groups
 
 ```bash
-curl -s -u admin: http://127.0.0.1:9100/rest/user/group
+curl -s -u "$AUTH" "$REST/user/group"
 ```
 
 ### Default Groups (cannot be deleted)
@@ -272,7 +287,7 @@ The `rest-api` policy specifically controls REST API access. A user without `res
 ### PUT /rest/user/group — Create Custom Group
 
 ```bash
-curl -s -u admin: -X PUT http://127.0.0.1:9100/rest/user/group \
+curl -s -u "$AUTH" -X PUT "$REST/user/group" \
   --data '{"name":"automation","policy":"local,ssh,read,write,api,rest-api,test,password"}' \
   -H "content-type: application/json"
 ```
@@ -286,7 +301,7 @@ SSH key management for public key authentication. Critical for quickchr's `exec 
 ### GET /rest/user/ssh-keys — List Public Keys
 
 ```bash
-curl -s -u admin: http://127.0.0.1:9100/rest/user/ssh-keys
+curl -s -u "$AUTH" "$REST/user/ssh-keys"
 ```
 
 Returns array of key objects:
@@ -311,7 +326,7 @@ Read-only properties: `user`, `bits`, `key-type`, `fingerprint`, `info`.
 #### Method 1: POST /rest/user/ssh-keys/add (paste key string)
 
 ```bash
-curl -s -u admin: -X POST http://127.0.0.1:9100/rest/user/ssh-keys/add \
+curl -s -u "$AUTH" -X POST "$REST/user/ssh-keys/add" \
   --data '{"user":"quickchr","key":"ssh-ed25519 AAAA...base64... quickchr@mymachine"}' \
   -H "content-type: application/json"
 ```
@@ -328,7 +343,7 @@ This is the method quickchr uses in `installSshKey()` via the serial console (`/
 #### Method 2: POST /rest/user/ssh-keys/import (from file on router)
 
 ```bash
-curl -s -u admin: -X POST http://127.0.0.1:9100/rest/user/ssh-keys/import \
+curl -s -u "$AUTH" -X POST "$REST/user/ssh-keys/import" \
   --data '{"user":"quickchr","public-key-file":"id_ed25519.pub"}' \
   -H "content-type: application/json"
 ```
@@ -344,7 +359,7 @@ Requires the public key file to already exist on the router's filesystem (upload
 ### DELETE /rest/user/ssh-keys/*ID — Remove Key
 
 ```bash
-curl -s -u admin: -X DELETE http://127.0.0.1:9100/rest/user/ssh-keys/*1
+curl -s -u "$AUTH" -X DELETE "$REST/user/ssh-keys/*1"
 ```
 
 ### Supported Key Types
@@ -383,7 +398,7 @@ From `provision.ts` → `installSshKey()`:
 ### GET /rest/user/active — List Active Sessions
 
 ```bash
-curl -s -u admin: http://127.0.0.1:9100/rest/user/active
+curl -s -u "$AUTH" "$REST/user/active"
 ```
 
 All properties are read-only:
@@ -401,7 +416,7 @@ All properties are read-only:
 ### POST /rest/user/active/request-logout — Kill Session
 
 ```bash
-curl -s -u admin: -X POST http://127.0.0.1:9100/rest/user/active/request-logout \
+curl -s -u "$AUTH" -X POST "$REST/user/active/request-logout" \
   --data '{"numbers":"*1A"}' \
   -H "content-type: application/json"
 ```

@@ -20,6 +20,21 @@
 
 Lab-verified against CHR 7.22.1 (x86_64). All responses confirmed via curl.
 
+Examples use two shell variables. Set them for your router first:
+
+```sh
+REST=http://192.168.88.1/rest   # http(s)://<router>[:<port>]/rest
+AUTH='admin:<password>'         # user:password, sent as HTTP Basic
+```
+
+To keep a real password out of shell history, read it instead of typing it into the assignment: `IFS= read -rs PW && AUTH="admin:$PW"` (bash and zsh).
+
+- **Service:** the [REST API](https://manual.mikrotik.com/docs/developer-guides/rest-api/) runs on the `/ip/service` `www` service (`http://`) and the `www-ssl` service (`https://`, which needs a certificate); the one you use must be enabled. Add `:<port>` when it is not on its scheme's default port (80 for `http`, 443 for `https`). Basic authentication sends the password with every request, so use `http://` only on an isolated network or inside an encrypted tunnel, and HTTPS everywhere else.
+- **Hardware:** most [default configurations](https://manual.mikrotik.com/docs/getting-started/configuration-management/default-configurations/) put the router on `192.168.88.1`; the LTE CPE one uses `192.168.188.1`. Use the device's own credentials: later models ship with a [unique `admin` password](https://manual.mikrotik.com/docs/getting-started/configuration-management/default-configuration-passwords/) on the sticker, and earlier ones typically had none.
+- **CHR:** CHR has no default configuration and no `192.168.88.1`. A stock CHR runs a DHCP client on `ether1` and logs in as `admin` with no password, so `AUTH=admin:` ([CHR first login](https://manual.mikrotik.com/docs/getting-started/installation-and-upgrade/install/chr-installation/#first-login)); a cloud image can differ. For a quickchr CHR, `quickchr inspect <name> --json` gives both: `.services["rest-api"].url` for `REST` and `.services["rest-api"].auth.basic` for `AUTH` (see [routeros-tikoci-quickchr-cli](../../routeros-tikoci-quickchr-cli/SKILL.md)).
+
+The service, hardware and CHR notes follow the MikroTik manual pages linked above, read in December 2026; they were not re-checked on a router.
+
 ## Package Object Shape
 
 `GET /rest/system/package` returns a JSON array. Each element:
@@ -62,7 +77,7 @@ These 12 packages are built into the CHR image — no SCP upload or download nee
 Returns all visible packages.
 
 ```bash
-curl -s -u admin: http://127.0.0.1:9100/rest/system/package
+curl -s -u "$AUTH" "$REST/system/package"
 ```
 
 ### GET /rest/system/package/update
@@ -70,7 +85,7 @@ curl -s -u admin: http://127.0.0.1:9100/rest/system/package
 Returns update channel and installed version.
 
 ```bash
-curl -s -u admin: http://127.0.0.1:9100/rest/system/package/update
+curl -s -u "$AUTH" "$REST/system/package/update"
 ```
 
 Before check-for-updates:
@@ -90,7 +105,7 @@ After check-for-updates adds `latest-version` and `status`:
 **Async command** — returns a progressive-status array with `.section` indices:
 
 ```bash
-curl -s -u admin: http://127.0.0.1:9100/rest/system/package/update/check-for-updates \
+curl -s -u "$AUTH" "$REST/system/package/update/check-for-updates" \
   -X POST -H "Content-Type: application/json" -d '{}'
 ```
 
@@ -106,7 +121,7 @@ curl -s -u admin: http://127.0.0.1:9100/rest/system/package/update/check-for-upd
 ### POST /rest/system/package/enable
 
 ```bash
-curl -s -u admin: http://127.0.0.1:9100/rest/system/package/enable \
+curl -s -u "$AUTH" "$REST/system/package/enable" \
   -X POST -H "Content-Type: application/json" -d '{"numbers":"container"}'
 ```
 
@@ -115,7 +130,7 @@ Response: `[]` (empty array = success). Sets `scheduled="scheduled for enable"` 
 ### POST /rest/system/package/disable
 
 ```bash
-curl -s -u admin: http://127.0.0.1:9100/rest/system/package/disable \
+curl -s -u "$AUTH" "$REST/system/package/disable" \
   -X POST -H "Content-Type: application/json" -d '{"numbers":"container"}'
 ```
 
@@ -126,7 +141,7 @@ Response: `[]` (empty array = success). Sets `scheduled="scheduled for disable"`
 Triggers reboot **and** applies all scheduled package changes.
 
 ```bash
-curl -s -u admin: http://127.0.0.1:9100/rest/system/package/apply-changes \
+curl -s -u "$AUTH" "$REST/system/package/apply-changes" \
   -X POST -H "Content-Type: application/json" -d '{}'
 ```
 

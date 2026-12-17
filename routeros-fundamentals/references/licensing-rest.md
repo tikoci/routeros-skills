@@ -14,6 +14,21 @@
 
 > Lab-verified on CHR 7.22.1 (x86_64). Every response shape below was captured via `curl` against a running instance.
 
+Examples use two shell variables. Set them for your router first:
+
+```sh
+REST=http://192.168.88.1/rest   # http(s)://<router>[:<port>]/rest
+AUTH='admin:<password>'         # user:password, sent as HTTP Basic
+```
+
+To keep a real password out of shell history, read it instead of typing it into the assignment: `IFS= read -rs PW && AUTH="admin:$PW"` (bash and zsh).
+
+- **Service:** the [REST API](https://manual.mikrotik.com/docs/developer-guides/rest-api/) runs on the `/ip/service` `www` service (`http://`) and the `www-ssl` service (`https://`, which needs a certificate); the one you use must be enabled. Add `:<port>` when it is not on its scheme's default port (80 for `http`, 443 for `https`). Basic authentication sends the password with every request, so use `http://` only on an isolated network or inside an encrypted tunnel, and HTTPS everywhere else.
+- **Hardware:** most [default configurations](https://manual.mikrotik.com/docs/getting-started/configuration-management/default-configurations/) put the router on `192.168.88.1`; the LTE CPE one uses `192.168.188.1`. Use the device's own credentials: later models ship with a [unique `admin` password](https://manual.mikrotik.com/docs/getting-started/configuration-management/default-configuration-passwords/) on the sticker, and earlier ones typically had none.
+- **CHR:** CHR has no default configuration and no `192.168.88.1`. A stock CHR runs a DHCP client on `ether1` and logs in as `admin` with no password, so `AUTH=admin:` ([CHR first login](https://manual.mikrotik.com/docs/getting-started/installation-and-upgrade/install/chr-installation/#first-login)); a cloud image can differ. For a quickchr CHR, `quickchr inspect <name> --json` gives both: `.services["rest-api"].url` for `REST` and `.services["rest-api"].auth.basic` for `AUTH` (see [routeros-tikoci-quickchr-cli](../../routeros-tikoci-quickchr-cli/SKILL.md)).
+
+The service, hardware and CHR notes follow the MikroTik manual pages linked above, read in December 2026; they were not re-checked on a router.
+
 ## CHR License Tiers
 
 | Level | Throughput Limit | Notes |
@@ -63,7 +78,7 @@ Standard RouterOS key-value text output with whitespace padding.
 #### Missing credentials — HTTP 400
 
 ```bash
-curl -u admin: http://127.0.0.1:9100/rest/system/license/renew \
+curl -u "$AUTH" "$REST/system/license/renew" \
   -X POST -H "Content-Type: application/json" \
   -d '{"level":"p1"}'
 ```
@@ -77,7 +92,7 @@ Immediate response, no blocking.
 #### Bad credentials — HTTP 200
 
 ```bash
-curl -u admin: http://127.0.0.1:9100/rest/system/license/renew \
+curl -u "$AUTH" "$REST/system/license/renew" \
   -X POST -H "Content-Type: application/json" \
   -d '{"account":"user@example.com","password":"wrong","level":"p1","duration":"10s"}'
 ```
@@ -95,7 +110,7 @@ Takes ~2–5s to contact the server and receive the rejection.
 #### Successful renewal — HTTP 200
 
 ```bash
-curl -u admin: http://127.0.0.1:9100/rest/system/license/renew \
+curl -u "$AUTH" "$REST/system/license/renew" \
   -X POST -H "Content-Type: application/json" \
   -d '{"account":"valid@example.com","password":"correct","level":"p1","duration":"10s"}'
 ```
