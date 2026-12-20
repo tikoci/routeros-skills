@@ -105,13 +105,14 @@ needs `pppd` and `/dev/ppp`, not run.
 ## Announce Linux to `/ip/neighbor`
 
 RouterOS lists a Linux host that sends MNDP or LLDP on a discovery
-interface. The run used a short Python sender for each
-([the script][r-announce-py]):
-
-The script is a Python snippet that the probe runs with `python3 -c`; it
-takes the kind (`mndp` or `lldp`), the identity to announce and the Linux
-address as arguments, and has the lab's interface name in `IF`. Set `IF` to
-`<linux-if>`. For LLDP that also picks the interface the frame leaves on.
+interface. The run used one short Python sender for both
+([the script][r-announce-py]). It sits in a shell variable in the lab
+script and runs with `python3 -c`; it takes the kind (`mndp` or `lldp`),
+the identity to announce and the Linux address as arguments. Three values
+in it are the lab's: the interface name in `IF`, the LLDP system
+description (`app-t3code tier R probe`) and the MNDP version (`tier-r`).
+Change all three. Set `IF` to `<linux-if>`; for LLDP that also picks the
+interface the frame leaves on.
 For MNDP it only fills the advertised MAC and interface name: the broadcast
 to `255.255.255.255` leaves by the host's route, so on a host with several
 links make sure that route uses the test link.

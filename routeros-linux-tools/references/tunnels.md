@@ -235,7 +235,10 @@ run put it on an empty bridge).
    `CHILD_SA r1{1} established`, `initiate completed successfully`, and
    `local host is behind NAT, sending keep alives` when there is NAT on the
    path. The ping answers. `swanctl --list-sas --uri $V` shows
-   `INSTALLED, TUNNEL-in-UDP` with packet counts both ways. RouterOS logs
+   `INSTALLED` with packet counts both ways; the mode read
+   `TUNNEL-in-UDP` in the run because NAT on the path made strongSwan
+   encapsulate ESP in UDP 4500 (with no NAT, expect `TUNNEL`; not run).
+   RouterOS logs
    `new ike2 SA (R)` and `peer authorized`.
 4. **Clean up.** `swanctl --terminate --ike r1 --uri $V`, stop `charon`
    (`ipsec0` goes with it, and the route with the device), then remove the

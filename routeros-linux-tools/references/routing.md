@@ -106,7 +106,9 @@ stub.
    The run also had a second router beyond it, in the same area on the
    routers' shared link, advertising a test prefix from a passive template
    (an empty bridge with `<far-prefix>`'s address). That is optional; it is
-   what shows routes from beyond the neighbor reaching Linux.
+   what shows routes from beyond the neighbor reaching Linux. If you add
+   it, the near router's template must cover the link to it as well
+   (`interfaces=<router-if>,<router-to-far-if>`, as in the run).
 
 2. **Linux.** As root (or with `CAP_NET_RAW` and `CAP_NET_ADMIN`):
 
