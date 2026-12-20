@@ -103,8 +103,8 @@ What to use instead:
   and brings it up (`ip addr add …`, `ip link set <tun> up`), and adds any
   routes the deployment needs. That user's `openvpn` then attaches with
   `dev <tun>` and `ifconfig-noexec`, which leaves the device alone, and
-  needs no capability. The tun is expected to go with a container restart
-  (not tried).
+  needs no capability. Whether the tun survives a container restart wasn't
+  tested.
   `wireguard-go` can't use one, because it sets the MTU at start.
 - **PPP needs a VM, or (untested) a privileged container.** Without `/dev/ppp`, `pppd` and the clients built on it
   (SSTP, L2TP, PPPoE, PPTP) can't run in an unprivileged container. A
