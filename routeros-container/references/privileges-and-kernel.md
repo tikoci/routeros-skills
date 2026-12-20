@@ -33,7 +33,7 @@ rely on a "not in the kernel" answer there.
 | Who | `CapEff` | Notes |
 |---|---|---|
 | root in the container | `3fffffffff` (all) | the same with and without `privileged=yes` |
-| any non-root user | `0` | the same with and without `privileged=yes` |
+| any non-root user | `0` | the same with and without `privileged=yes`. A binary with a file capability is the exception (below) |
 
 - **Root is the lever, not privileged mode.** Root in an unprivileged
   container has every capability, like Docker's `--cap-add=ALL`, which is
@@ -56,8 +56,11 @@ rely on a "not in the kernel" answer there.
 | `net.ipv4.ping_group_range` | `65534 65534` (only gid 65534 gets ICMP echo sockets) | `1 0` (none) | `0 2147483647` |
 | `net.ipv4.ip_unprivileged_port_start` | `1024` | `1024` | `0` |
 
-So a non-root process can't `ping` (unless its gid is 65534) or listen below
-port 1024, and privileged mode makes `ping` worse, not better.
+So in an unprivileged container a non-root process can't `ping` (unless its
+gid is 65534) or listen below port 1024. In a privileged one no gid gets ICMP
+echo sockets, so privileged mode makes `ping` worse, not better. A `ping`
+that root marked with a file capability works for non-root in either case
+(below).
 
 ## Kernel features: links, tunnels, IPsec, PPP, qdiscs
 
@@ -100,8 +103,9 @@ The container shares the router's kernel (`5.6.3` on 7.25.3 x86). As root:
 - cgroup v2 is mounted read-write with `nsdelegate` (controllers `cpuset cpu
   io memory pids`); the container's processes sit in an `/init` child. Root
   can make child cgroups, enable `memory`/`pids` in them and set limits
-  there. Nobody, root included, can change the container's own limits:
-  `memory-high` and `cpu-list` stay the operator's.
+  there. Rewriting the container's own `memory.max` at its cgroup root,
+  even with its current value, was refused for every user, root included
+  (other limit files weren't tried).
 
 ## `devices=`
 
@@ -118,9 +122,11 @@ yaml=`, which wipes them on 7.25.x).
 ## File capabilities and mounts
 
 - Because `CapBnd` is full and `NoNewPrivs` is 0, a binary that root marks
-  with `setcap cap_net_raw+ep` (on the container's root filesystem) gives a
-  non-root user raw sockets: `ping`, `tcpdump`, `arp-scan` and `ndisc6`
-  worked that way, and the capability survived a container restart.
+  with `setcap` (on the container's root filesystem) runs with that
+  capability for a non-root user. Tested: `ping` with `cap_net_raw+ep`, and
+  `tcpdump`, `arp-scan` and `ndisc6` with `cap_net_admin,cap_net_raw+ep`
+  (whether those three need `cap_net_admin` wasn't isolated). The
+  capabilities survived a container restart.
 - The `/app` volume tested was mounted **`nosuid`**, which also turns off
   file capabilities: a copy there keeps its attribute but runs without it.
 - A binary that gains a capability runs in secure-exec mode, where the
@@ -141,12 +147,19 @@ yaml=`, which wipes them on 7.25.x).
 - Flows the far router opens toward the container (with a route to the
   app's subnet) keep the container's address, replies included. No
   `dst-nat` was needed for syslog, NetFlow, TZSP, MQTT, `/tool/fetch` or BGP.
-- Where the container answers with a **new** flow (btest UDP `receive`,
-  VXLAN), the far router sees the host's address and drops it. Add a static
-  `chain=srcnat action=accept` from the container to that router, placed
-  above the dynamic rule. VXLAN also needs the stale conntrack entries for
-  UDP 4789 removed, because its source ports hash from the inner flow and
-  keep the old entries alive. Whether the static rule stays above the
+- Two cases broke, for different reasons:
+  - **btest UDP `receive`** with the far router as client: the container's
+    data is a new flow, so it leaves with the host's address, and the far
+    router answers it with ICMP port unreachable and counts nothing.
+  - **VXLAN** to the far router: the far router learns the container's MAC
+    at the host's address and sends its packets to the host's own UDP
+    4789. They are new flows to the host, not replies, so the host keeps
+    them.
+
+  The fix for both is a static `chain=srcnat action=accept` from the
+  container to that router, placed above the dynamic rule. VXLAN also needs
+  the stale conntrack entries for UDP 4789 removed, because its source ports
+  hash from the inner flow and keep the old entries alive. Whether the static rule stays above the
   dynamic one after the app is re-enabled was not tested.
 - Traffic between the container and the host itself is not NATed.
 - **Layer 2 is the app's bridge.** ARP, ND, MNDP/LLDP/CDP, DHCP, PPPoE
@@ -167,7 +180,8 @@ unprivileged container.
 | `/snmp` `trap-target` | a listener on UDP 162 (RouterOS has no trap port setting) | root |
 | `/routing/ospf` | BIRD; reached Full with the host and learned routes from beyond it | root |
 | ICMP, ARP, ND, DHCP discover, PPPoE discovery, live `tcpdump`, SYN scans | raw sockets | root |
-| `/interface/ovpn-server/server`, `/interface/ovpn-client` | OpenVPN client and server | root (or a tun root made for the user) |
+| `/interface/ovpn-server/server` | OpenVPN client (UDP) | root, or non-root on a tun root made for that user |
+| `/interface/ovpn-client` | OpenVPN server (TCP) | root |
 | `/ip/ipsec` | strongSwan `charon` with `kernel-libipsec` | root |
 | `/interface/vxlan` | `ip link add … type vxlan` | root |
 | `/interface/wireguard` | `wireguard-go` | root |
@@ -186,10 +200,12 @@ RouterOS runs Docker-style checks:
 - **Status replaces `running`.** A container with a check goes
   `starting-with-healthcheck` → `healthy` / `unhealthy` (terse flag `H`),
   and `running` is never set: `where running` and a REST poll for
-  `.running == "true"` miss it. `/app` shows nothing of its health.
+  `.running == "true"` miss it. Wait for `stopped` instead (see the REST
+  gotchas in the skill). `/app` shows nothing of its health.
 - **Timing differs from Docker.** Checks run every `start-interval` for
-  the whole start period even after one passes, and failures inside it are
-  ignored. `retries` failures in a row make the container unhealthy; one
+  the whole start period even after one passes. Failures inside the start
+  period are ignored; only checks that failed from the start were measured,
+  so whether an early pass ends that grace (as in Docker) is untested. `retries` failures in a row make the container unhealthy; one
   pass makes it healthy again.
 - **Timed-out checks are not killed.** They pile up, so a check must bound
   itself (`timeout`, `curl -m`).

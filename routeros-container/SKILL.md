@@ -247,9 +247,11 @@ await fetch(`${base}/container/start`, {
   body: JSON.stringify({ ".id": "*1" }),
 });
 
-// Check status — .running field is "true"/"false" (strings!)
+// Check status — the state is a flag key with the string "true", present only
+// when set: "running", "stopped" (7.25.3). With a health check, expect "healthy" /
+// "unhealthy" instead of "running" (print flags; their REST keys not yet read)
 const status = await fetch(`${base}/container/*1`, auth).then(r => r.json());
-if (status.running === "true") { /* container is running */ }
+if (status.running === "true" || status.healthy === "true") { /* up */ }
 
 // Stop container
 await fetch(`${base}/container/stop`, {
@@ -257,11 +259,11 @@ await fetch(`${base}/container/stop`, {
   body: JSON.stringify({ ".id": "*1" }),
 });
 
-// Delete — must be fully stopped. Poll .running and retry.
+// Delete — must be fully stopped. Poll .stopped and retry.
 async function deleteContainer(id) {
   for (let i = 0; i < 5; i++) {
     const c = await fetch(`${base}/container/${id}`, auth).then(r => r.json());
-    if (c.running === "false") {
+    if (c.stopped === "true") {
       await fetch(`${base}/container/${id}`, { method: "DELETE", ...auth });
       return;
     }
@@ -273,9 +275,9 @@ async function deleteContainer(id) {
 
 ### REST API Gotchas for Containers
 
-- **`.running` field** is the status indicator — values are strings `"true"` / `"false"`, not booleans
-- **No `.stopped` field exists** — only check `.running`
-- **Delete while stopping = HTTP 400** — must poll `.running` until `"false"` before DELETE
+- **The state is a flag key, present only when set.** On 7.25.3 x86 over REST, a running container had `"running": "true"`, and a stopped one `"stopped": "true"` with **no `running` key at all**, so `running === "false"` never matches.[^rest-state] `/container/print where …` also offers `starting`, `stopping`, `starting-with-healthcheck`, `healthy` and `unhealthy`. Values are strings, not booleans
+- **A health check replaces `running`** with `healthy`/`unhealthy`, so a poll for `running` never matches such a container ([references/privileges-and-kernel.md](./references/privileges-and-kernel.md#health-checks))
+- **Delete while stopping = HTTP 400** — poll until `stopped` is `"true"` before DELETE
 - **Stop is SIGKILL unless PID 1 catches the stop signal.** On CHR 7.25, RouterOS checked PID 1's `SigCgt` (in `/proc/1/status`) for the configured stop signal, SIGTERM by default, and when that bit was clear it logged `signal 15 (Terminated) not caught, kill immediately` and sent SIGKILL. tini, which blocks signals rather than catching them, was killed this way. Measured by tikoci/app-t3code ([`docs/research/2026-11-routeros-sigterm`](https://github.com/tikoci/app-t3code/tree/037158bbf3c4776cf2be65b03e1d9a2536bceb67/docs/research/2026-11-routeros-sigterm))
 - **`file=` for local tar**, `remote-image=` for registry pull
 - **Container `envlists=`** (plural, 7.20+) references the env list name — note the plural. Pre-7.20 used `envlist=` (singular). See env/mount version history above.
@@ -314,13 +316,15 @@ checks: [references/privileges-and-kernel.md](./references/privileges-and-kernel
 
 - **Root in the container has every capability, privileged or not; a
   non-root user has none, privileged or not** (both modes measured on
-  Alpine). `privileged=yes` widens `/dev`
+  Alpine), unless it runs a binary root gave a file capability with
+  `setcap`. `privileged=yes` widens `/dev`
   and turns unprivileged ICMP sockets off (`ping_group_range` `1 0`). It
   grants no capability. Use `/container/shell <name> user=root cmd="…"` when
   a step needs root.
 - **Non-root can't listen below 1024** (`ip_unprivileged_port_start=1024`)
-  and can't `ping` unless its gid is 65534 (`ping_group_range` `65534
-  65534`).
+  and can't `ping`: in an unprivileged container only gid 65534 gets ICMP
+  echo sockets (`ping_group_range` `65534 65534`), in a privileged one none
+  does.
 - **`/dev/net/tun` is in every container** (mode 666). `/dev/kvm` is there
   only where the host exposes virtualization, and is root only. An
   unprivileged container has no `/dev/ppp`.
@@ -383,3 +387,4 @@ Use manual `/container` setup when you need full VETH/bridge/L2 control, such as
 - MikroTik official docs: <https://help.mikrotik.com/docs/spaces/ROS/pages/84901929/Container>
 
 [^lab]: tikoci/app-t3code #7 lab, December 2026: RouterOS 7.25.3 x86_64 CHR under KVM, `alpine:3.22` unprivileged and `privileged=yes`, a Debian-based `/app`, and a second CHR as the protocol peer. Probes, transcripts and write-up: [docs/research/2026-12-routeros-container-lab](https://github.com/tikoci/app-t3code/blob/8e6bafd653ff1f25d89b6e841662a0de925941fe/docs/research/2026-12-routeros-container-lab/README.md).
+[^rest-state]: Checked 2026-12-20 on a 7.25.3 x86 CHR with `centrs api <chr> container --via rest-api`: a running `/app` container returned `"running": "true"`; two stopped plain containers returned `"stopped": "true"` and no `running` key. The `where` flag list is from `/console/inspect request=completion input="/container/print where "` in the [#7 lab, phase 2](https://github.com/tikoci/app-t3code/blob/8e6bafd653ff1f25d89b6e841662a0de925941fe/docs/research/2026-12-routeros-container-lab/results/7.25.3-x86-chr-healthcheck.txt).
