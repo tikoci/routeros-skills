@@ -71,7 +71,7 @@ Each key under `services:` defines one container. Required property: `image`.
 | Property | Type | Description |
 |---|---|---|
 | `image` | string | Container image (omit registry to use `/container/config`'s `registry-url`) |
-| `container_name` | string | Explicit name; used as base for file paths under `/container` |
+| `container_name` | string | Explicit name in Compose. On 7.25.3 `/app` ignored it: the container was still `app-<app name>`[^lab-health] |
 | `hostname` | string | Container hostname |
 | `entrypoint` | string or string[] | Override default entrypoint |
 | `command` | string or string[] | Override default command |
@@ -79,16 +79,17 @@ Each key under `services:` defines one container. Required property: `image`.
 | `environment` | object or array or null | Environment variables (`KEY=value` list or `{KEY: value}` map) |
 | `volumes` | array of strings | Volume mounts (e.g., `my-vol:/data`) |
 | `configs` | array of objects | Config file placements (`{source, target, mode}`) |
-| `restart` | enum | `no`, `always`, `on-failure`, `unless-stopped` |
+| `restart` | enum | `no`, `always`, `on-failure`, `unless-stopped`. On 7.25.3 none reached the container (`restart-policy` stayed `no`); `/app` restarts an enabled app's container itself, about 10 s after any exit[^lab-health] |
 | `depends_on` | array or object | Service dependency ordering |
 | `devices` | array of strings | Device mappings passed to container |
 | `user` | string | User to run container as |
+| `privileged` | boolean | 7.25.2+ (checked on 7.25.2 and 7.26beta7): `true` makes the service's container privileged; 7.24.7 ignores the key, and `yes` silently stays unprivileged. It widens `/dev` but grants no capability (see `routeros-container`)[^privileged] |
 | `security_opt` | array of strings | Security options |
 | `shm_size` | string | Shared memory size |
 | `stop_grace_period` | string or int | Time before SIGKILL |
 | `ulimits` | object | Resource limits (e.g., `nofile: {soft: 65536, hard: 65536}`) |
 | `build` | object or string | Build configuration (context, dockerfile, args) |
-| `healthcheck` | object | Health check (test, interval, timeout, retries, start_period) |
+| `healthcheck` | object | Health check: `test`, `interval`, `timeout`, `retries`, `start_period`, and on 7.25.3 also `start_interval` and `disable`. A list `test` is stored comma-joined and later split at every comma, so avoid commas inside a `CMD-SHELL` command. Health shows on the container, not the app (see `routeros-container`)[^lab-health] |
 | `stdin_open` | boolean | Keep stdin open |
 | `expose` | array | Internal ports (not published to host) |
 | `secrets` | array of strings | Secrets to expose |
@@ -279,7 +280,11 @@ await fetch(`${base}/app`, {
 Measured on CHR 7.25.1 by tikoci/app-t3code[^t3code] unless another source is marked.
 
 - **Before enabling:** `/app` refuses to enable an app until a disk is set with `/app/settings/set disk=<mount-point>`. Format it first (`/disk/format <id> file-system=ext4`; the id is positional).
-- **Adding leaves the app disabled.** After `/app/add` or `PUT /rest/app`, run `/app/set [find where name=<app>] disabled=no`, then poll `/container` (`.running` is the string `"true"`).
+- **Adding leaves the app disabled.** After `/app/add` or `PUT /rest/app`, run `/app/set [find where name=<app>] disabled=no`, then poll `/container` until the container is up. What "up" looks like on 7.25.3:[^lab-health]
+  - **No active check** (`disable: true` or `test: ["NONE"]`): `running`.
+  - **With a check:** `starting-with-healthcheck`, then `healthy` or `unhealthy`, and never `running`.
+  - **Leaving out `healthcheck:` doesn't guarantee no check.** On a plain container, an image's own `HEALTHCHECK` runs when no command is set. The images tested under `/app` had none.
+  - **Over REST,** `running` is the string `"true"`. The keys for the health states haven't been read, so REST-only automation that must know the service is healthy should probe the service itself (see `routeros-container`).
 - **`use-https=yes` needs a hostname for the certificate**, the `/ip/cloud` name or your own domain. On a free-license CHR, which cannot get a cloud DNS name, the app stalled at `wait for reverse proxy` on 7.24.5 and was still there after 150 s on 7.25.1; use `use-https=no` in labs.[^ip-prefix][^chr-app]
 - **Fetching YAML from a URL:** `/app/add yaml=([/tool/fetch url="https://…/my.tikapp.yaml" check-certificate=yes output=user as-value]->"data")`.
 - **Never change an installed app's `yaml=` to change settings.** `/app/set … yaml=` recreates the app's volumes, wiping their data even for a comment-only change, and leaves the app disabled (7.25.1 and 7.26beta5). Back up every app-owned volume first if the YAML really must change.
@@ -344,3 +349,5 @@ Use `.editor.json` URLs for better autocompletion at the cost of less strict val
 [^ip-prefix]: [#36](https://github.com/tikoci/routeros-skills/issues/36): CHR 7.24.5 x86 lab (container package, ext4 app disk) reproducing the field report from [adelomer12/routeros-inverterscout](https://github.com/adelomer12/routeros-inverterscout) (RB5009, 7.22+). The `dst-port=192` rule, the colon-style parse, the `use-https` stall and the missing `yaml-url` were seen on the CHR; the `/container/stop`, redeploy and `/export` items are from the field report (["Gotchas we hit"](https://github.com/adelomer12/routeros-inverterscout#gotchas-we-hit)).
 [^t3code]: tikoci/app-t3code, [`AGENTS.md` "Gotchas"](https://github.com/tikoci/app-t3code/blob/037158bbf3c4776cf2be65b03e1d9a2536bceb67/AGENTS.md) and [`docs/research/2026-11-app-set-environment/README.md`](https://github.com/tikoci/app-t3code/blob/037158bbf3c4776cf2be65b03e1d9a2536bceb67/docs/research/2026-11-app-set-environment/README.md): disposable CHRs with an Alpine probe app that records volume recreation and restarts. All cases ran on 7.25.1 x86; 7.26beta5 repeated the append, comma-rejection and YAML-wipe cases.
 [^chr-app]: [#37](https://github.com/tikoci/routeros-skills/issues/37): quickchr 0.6.0, CHR 7.25.1 x86 (2026-11-20). `/console/inspect` showed no `yaml-url` under `/app/add`; an app added without `use-https` defaulted to `yes` and still read `wait for reverse proxy` after 150 s, then ran within about 16 s of `use-https=no`. Log: `routeros-tikoci-quickchr-cli/references/cli-grounding.md` §"/app on CHR".
+[^lab-health]: tikoci/app-t3code #7 lab, phase 2 (health checks), 7.25.3 x86 CHR: four throwaway `/app`s with different `healthcheck:`, `restart:` and `container_name:` keys, plus the container log of each restart. [README § Phase 2](https://github.com/tikoci/app-t3code/blob/8e6bafd653ff1f25d89b6e841662a0de925941fe/docs/research/2026-12-routeros-container-lab/README.md#phase-2-health-checks-7253-x86-chr).
+[^privileged]: tikoci/app-t3code #7, [measurements of 2026-11-24](https://github.com/tikoci/app-t3code/issues/7#issuecomment-7137563446) on x86 CHRs: `true`, `'true'`, `false`, `yes`, `maybe` and no key on 7.25.2 and 7.26beta7, `true` on 7.24.7, each read back from the resulting `/container` entry. The 7.25.3 [lab write-up](https://github.com/tikoci/app-t3code/blob/8e6bafd653ff1f25d89b6e841662a0de925941fe/docs/research/2026-12-routeros-container-lab/README.md) compared capabilities and `/dev` with `/container/add privileged=yes`, not through the YAML key.

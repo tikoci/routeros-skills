@@ -103,6 +103,26 @@ tshark -i any -f "udp port 37008" -Y "http"
 tshark -i any -f "udp port 37008" -Y "dns"
 ```
 
+### Without Capture Privileges (udpdump)
+
+`tshark -i any` needs `CAP_NET_RAW`. In a container or as a normal user,
+Wireshark's `udpdump` extcap listens on a plain UDP socket instead and hands
+each payload to the TZSP dissector:
+
+```sh
+tshark -i udpdump -o extcap.udpdump.port:37008 -o extcap.udpdump.payload:tzsp
+```
+
+That decoded RouterOS 7.25.3's `/tool/sniffer` stream live as
+`tzsp:eth:ip:icmp`, as uid 1000 with no capabilities, in a container on a
+RouterOS host.[^udpdump] `udpdump` ships with Wireshark/tshark (Debian:
+`wireshark-common`, in `/usr/lib/<triplet>/wireshark/extcap/`); some
+installers make the extcap tools optional, so check that `tshark -D` lists
+`udpdump` first. Pick a port
+of 1024 or higher unless the user may bind low ports.
+
+[^udpdump]: tikoci/app-t3code #7 lab, tier U, 7.25.3 x86 CHR: TShark 4.4.19 from Debian trixie in a container on the RouterOS host, the peer router streaming to UDP 37008. [README § Tier U](https://github.com/tikoci/app-t3code/blob/8e6bafd653ff1f25d89b6e841662a0de925941fe/docs/research/2026-12-routeros-container-lab/README.md#findings-tier-u), finding 4.
+
 ### Installation
 
 ```sh

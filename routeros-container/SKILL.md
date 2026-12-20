@@ -247,9 +247,12 @@ await fetch(`${base}/container/start`, {
   body: JSON.stringify({ ".id": "*1" }),
 });
 
-// Check status — .running field is "true"/"false" (strings!)
+// Check status — on 7.25.3 the state is a flag key with the string "true",
+// present only when set: "running", "stopped". A container with a health check
+// never sets "running"; the REST keys for its health states have not been
+// read, so this test covers containers without a check
 const status = await fetch(`${base}/container/*1`, auth).then(r => r.json());
-if (status.running === "true") { /* container is running */ }
+if (status.running === "true") { /* up */ }
 
 // Stop container
 await fetch(`${base}/container/stop`, {
@@ -257,25 +260,28 @@ await fetch(`${base}/container/stop`, {
   body: JSON.stringify({ ".id": "*1" }),
 });
 
-// Delete — must be fully stopped. Poll .running and retry.
+// Delete — must be fully stopped. Poll and retry. 7.25.3 sets "stopped";
+// running === "false" is kept for releases that may still report it (not
+// rechecked before 7.25.3)
 async function deleteContainer(id) {
   for (let i = 0; i < 5; i++) {
     const c = await fetch(`${base}/container/${id}`, auth).then(r => r.json());
-    if (c.running === "false") {
-      await fetch(`${base}/container/${id}`, { method: "DELETE", ...auth });
-      return;
+    if (c.stopped === "true" || c.running === "false") {
+      const res = await fetch(`${base}/container/${id}`, { method: "DELETE", ...auth });
+      if (res.ok) return;
+      // fetch resolves on HTTP errors: retry, then give up below
     }
     await new Promise(r => setTimeout(r, 3000));
   }
-  throw new Error("Container did not stop in time");
+  throw new Error("Container was not stopped and deleted in time");
 }
 ```
 
 ### REST API Gotchas for Containers
 
-- **`.running` field** is the status indicator — values are strings `"true"` / `"false"`, not booleans
-- **No `.stopped` field exists** — only check `.running`
-- **Delete while stopping = HTTP 400** — must poll `.running` until `"false"` before DELETE
+- **The state is a flag key, present only when set.** On 7.25.3 x86 over REST, a running container had `"running": "true"`, and a stopped one `"stopped": "true"` with **no `running` key at all**, so `running === "false"` never matches there.[^rest-state] Earlier versions of this skill said to poll `running` until `"false"`; which releases reported that wasn't rechecked, so test both, as the example does. `/container/print where …` also offers `starting`, `stopping`, `starting-with-healthcheck`, `healthy` and `unhealthy`. Values are strings, not booleans
+- **A health check replaces `running`.** In `print`, such a container shows `starting-with-healthcheck`, then `healthy` or `unhealthy`, and never `running`, so a poll for `running` never matches it. The REST key names for those states haven't been read yet ([references/privileges-and-kernel.md](./references/privileges-and-kernel.md#health-checks))
+- **Delete while stopping = HTTP 400** — poll until the container is stopped before DELETE
 - **Stop is SIGKILL unless PID 1 catches the stop signal.** On CHR 7.25, RouterOS checked PID 1's `SigCgt` (in `/proc/1/status`) for the configured stop signal, SIGTERM by default, and when that bit was clear it logged `signal 15 (Terminated) not caught, kill immediately` and sent SIGKILL. tini, which blocks signals rather than catching them, was killed this way. Measured by tikoci/app-t3code ([`docs/research/2026-11-routeros-sigterm`](https://github.com/tikoci/app-t3code/tree/037158bbf3c4776cf2be65b03e1d9a2536bceb67/docs/research/2026-11-routeros-sigterm))
 - **`file=` for local tar**, `remote-image=` for registry pull
 - **Container `envlists=`** (plural, 7.20+) references the env list name — note the plural. Pre-7.20 used `envlist=` (singular). See env/mount version history above.
@@ -302,9 +308,48 @@ Selected properties from `/container/add`. This is **not exhaustive** — use `r
 | `start-on-boot` | Auto-start container on device boot (`yes`/`no`) |
 | `workdir` | Override working directory |
 | `name` | Container name (for `[find where name=...]`) |
-| `devices` | Pass through physical devices (7.20+) |
+| `devices` | Meant to pass through the router's PCI or SCSI hardware (7.20+; completion offers PCI addresses), not Docker-style `/dev` nodes. On the 7.25.3 CHR no device could be passed; untested on hardware[^lab] |
 | `cpu-list` | CPU core affinity |
 | `memory-high` | RAM usage limit in bytes |
+
+## Privileges and Kernel Limits Inside a Container
+
+A RouterOS container doesn't behave like a Docker container with Docker's
+defaults. Check these before running network tools in one (measured on
+7.25.3 x86; arm64 and physical routers not yet).[^lab] Details, tables and
+evidence: [references/privileges-and-kernel.md](./references/privileges-and-kernel.md).
+
+- **Changing the container's own network needs root, and privileged mode
+  doesn't help.** Root in the container has every capability, with or
+  without `privileged=yes`; any other user has none, apart from a binary
+  root marked with `setcap` (next rule). Run those steps with
+  `/container/shell <name> user=root cmd="…"`. Any user can still make a
+  `veth` pair or a tun in a new user and network namespace of its own
+  (`unshare -U -r -n`), which can't reach the container's interface.
+- **A user other than root gets no raw sockets and no ports below 1024.**
+  It gets `ping` only in an unprivileged container and with gid 65534. A
+  binary that root marked with `setcap` on the container's root filesystem
+  keeps that capability for any user: tested for `ping` and for capture
+  and scan tools, not for low ports. Volumes mounted `nosuid`, as the
+  tested `/app` volume was, ignore file capabilities.
+- **The router's kernel decides which interfaces exist.** VXLAN is the one
+  kernel tunnel; there's no kernel WireGuard, IPsec, GRE, L2TP or VLAN. Use
+  user-space tunnels over `/dev/net/tun`, which every container has:
+  OpenVPN, strongSwan with `kernel-libipsec`, `wireguard-go`, ZeroTier.
+- **PPP needs a VM, or (untested) a privileged container.** An
+  unprivileged container has no `/dev/ppp`, so `pppd`-based clients (SSTP,
+  L2TP, PPPoE, PPTP) can't run in it. A privileged one had `/dev/ppp`, but
+  no PPP session was tried there.
+- **Shape traffic with RouterOS queues.** Of the qdiscs tried, only `pfifo`
+  works in a container: no `netem`, `tbf` or `htb`. RouterOS queues limit
+  rate; emulating delay or loss there wasn't verified.
+- **An `/app` reaches routers beyond the host as the host.** Its dynamic
+  masquerade gives the container's outgoing flows the host's address, so
+  configure far peers with that. btest UDP `receive` and VXLAN to a far
+  router break on it; the fix is in the reference.
+- **Health checks differ from Docker's:** the state replaces `running` (see
+  the REST gotchas above), timed-out checks aren't killed, and `CMD` forms
+  are split at every comma.
 
 ## Architecture Mapping
 
@@ -347,3 +392,6 @@ Use manual `/container` setup when you need full VETH/bridge/L2 control, such as
 **External docs:**
 
 - MikroTik official docs: <https://help.mikrotik.com/docs/spaces/ROS/pages/84901929/Container>
+
+[^lab]: tikoci/app-t3code #7 lab, December 2026: RouterOS 7.25.3 x86_64 CHR under KVM, `alpine:3.22` unprivileged and `privileged=yes`, a Debian-based `/app`, and a second CHR as the protocol peer. Probes, transcripts and write-up: [docs/research/2026-12-routeros-container-lab](https://github.com/tikoci/app-t3code/blob/8e6bafd653ff1f25d89b6e841662a0de925941fe/docs/research/2026-12-routeros-container-lab/README.md).
+[^rest-state]: Checked 2026-12-20 on a 7.25.3 x86 CHR with `centrs api <chr> container --via rest-api`: a running `/app` container returned `"running": "true"`; two stopped plain containers returned `"stopped": "true"` and no `running` key. The `where` flag list is from `/console/inspect request=completion input="/container/print where "` in the [#7 lab, phase 2](https://github.com/tikoci/app-t3code/blob/8e6bafd653ff1f25d89b6e841662a0de925941fe/docs/research/2026-12-routeros-container-lab/results/7.25.3-x86-chr-healthcheck.txt).

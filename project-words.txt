@@ -23,6 +23,7 @@ BEGINAUTH
 BFD
 blackhole
 BLE
+Bnd
 BOOTX
 borderless
 BPDUs
@@ -49,6 +50,7 @@ chardevs
 chipset
 cli
 cmr
+codel
 coderabbit
 connectivitycheck
 conntrack
@@ -97,6 +99,7 @@ etherboot
 ethertype
 ethertypes
 evl
+extcap
 failback
 fasttrack
 fasttracked
@@ -116,10 +119,12 @@ fwupdate
 Gbit
 Gbps
 gdbstub
+geneve
 getpgid
 GMP
 GPT
 GRE
+gretap
 gstatic
 haakonnessjoen
 Hac
@@ -147,6 +152,9 @@ Interworking
 inverterscout
 ipc
 ipfix
+IPIP
+ipip
+ipvlan
 ipxe
 iscsi
 jsproxy
@@ -164,6 +172,7 @@ larsa
 lastuser
 LDP
 LHG
+libipsec
 libpcap
 licences
 LLDP
@@ -198,6 +207,7 @@ MIPSBE
 misattributed
 misparses
 mke
+mknod
 mktemp
 mktime
 mkvlan
@@ -222,6 +232,7 @@ mymachine
 mypassword
 NAND
 nas
+ndisc
 neoverse
 netdev
 netdevs
@@ -231,10 +242,13 @@ netflow
 netinstall
 netinstalled
 netinstaller
+netlink
 netmap
 Netwatch
 newpass
 nexthop
+noexec
+nosuid
 nouser
 NStreme
 nwid
@@ -267,10 +281,12 @@ pathed
 PCC
 pci
 pcq
+pfifo
 pflash
 pgid
 pgrep
 phy
+pids
 pihole
 PIIX
 PIM
@@ -287,12 +303,15 @@ postrouting
 ppc
 ppid
 PPP
+pppd
 pppoe
 pptp
 preexec
 Prerouting
 Preshared
 pretraining
+prio
+Privs
 PRL
 proplist
 psk
@@ -306,6 +325,8 @@ PXE
 pytier
 PWR
 QCOW
+qdisc
+qdiscs
 QGA
 qos
 quickchr
@@ -357,6 +378,8 @@ SEO
 seqno
 sess
 SESSIONSTART
+setcap
+sfq
 SGR
 setsid
 setsockopt
@@ -387,6 +410,7 @@ SVE
 TamoSoft
 tarpit
 tarpitted
+tbf
 TCG
 tcpdump
 termopen
@@ -399,6 +423,7 @@ tikoci
 Tilera
 tini
 TLV
+tnl
 toarray
 toh
 tonum
@@ -406,14 +431,18 @@ toplevel
 tostr
 totime
 traceroute
+trixie
 tshark
 ttl
+tuntap
 TZSP
 udevadm
 UDP
+udpdump
 UEFI
 ufw
 UIB
+uid
 ulimits
 unconfigured
 undefines
@@ -443,6 +472,8 @@ VRF
 vrid
 vrrp
 VTEP
+VTI
+vti
 VXLAN
 WBX
 webfig
@@ -459,6 +490,7 @@ writability
 writev
 Wws
 XEN
+xfrm
 xzf
 zerotier
 zizmor

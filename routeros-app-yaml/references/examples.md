@@ -21,6 +21,16 @@ services:
 
 ## Full-Featured /app (All Properties)
 
+This example shows every key the schema accepts, not what `/app` acts on.
+On 7.25.3, `/app` ignored `container_name:` (the container was still
+`app-<app name>`) and `restart:` (`restart-policy` stayed `no`); see the
+property table in `SKILL.md`. Its health check is bounded with `curl -m`,
+because RouterOS doesn't kill a check that times out, and it only shows
+that nginx answers, not the backend behind it. With `user:` set, the
+service listens above port 1024: a user other than root can't bind lower
+ports in a RouterOS container unless the binary was given a file
+capability (`cap_net_bind_service`, untested; see `routeros-container`).
+
 ```yaml
 name: my-app
 descr: A full-featured example app
@@ -39,8 +49,8 @@ services:
     entrypoint: ["/bin/sh", "-c"]
     command: "nginx -g 'daemon off;'"
     ports:
-      - "8080:80:web:tcp"
-      - "8443:443/tcp:https"
+      - "8080:8080:web:tcp"
+      - "8443:8443/tcp:https"
       - target: 9090
         published: 9090
         protocol: tcp
@@ -62,7 +72,7 @@ services:
       - db
     user: "1000:1000"
     healthcheck:
-      test: ["CMD", "curl", "-f", "http://localhost/health"]
+      test: ["CMD", "curl", "-f", "-m", "5", "http://localhost:8080/health"]
       interval: "30s"
       timeout: "10s"
       retries: 3
@@ -106,9 +116,13 @@ configs:
       events { worker_connections 1024; }
       http {
         server {
-          listen 80;
+          listen 8080;
           # literal values: placeholder expansion in configs is unverified
           server_name app.example.lan;
+          location = /health {
+            # nginx liveness only; proxy it to the backend to check that too
+            return 200 "ok";
+          }
           location / {
             proxy_pass http://127.0.0.1:3000;
           }
