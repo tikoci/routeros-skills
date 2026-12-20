@@ -208,7 +208,9 @@ RouterOS runs Docker-style checks:
   so whether an early pass ends that grace (as in Docker) is untested. `retries` failures in a row make the container unhealthy; one
   pass makes it healthy again.
 - **Timed-out checks are not killed.** They pile up, so a check must bound
-  itself (`timeout`, `curl -m`).
+  itself (`curl -m`, or `timeout -k <grace> <limit>` where the image's
+  `timeout` has `-k`: plain `timeout` sends only SIGTERM, which a command can
+  ignore).
 - **How the command runs.** A check runs like `/container/shell`, from
   outside the container, as the container's user, with umask `0000`.
   `CMD,<arg>,…` and `CMD-SHELL,<cmd>` are split at **every comma**, so a

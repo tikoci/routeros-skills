@@ -248,10 +248,11 @@ await fetch(`${base}/container/start`, {
 });
 
 // Check status — the state is a flag key with the string "true", present only
-// when set: "running", "stopped" (7.25.3). With a health check, expect "healthy" /
-// "unhealthy" instead of "running" (print flags; their REST keys not yet read)
+// when set: "running", "stopped" (7.25.3). A container with a health check
+// never sets "running"; print shows healthy/unhealthy, but the REST keys for
+// those have not been read, so this test covers containers without a check
 const status = await fetch(`${base}/container/*1`, auth).then(r => r.json());
-if (status.running === "true" || status.healthy === "true") { /* up */ }
+if (status.running === "true") { /* up */ }
 
 // Stop container
 await fetch(`${base}/container/stop`, {
@@ -264,12 +265,13 @@ async function deleteContainer(id) {
   for (let i = 0; i < 5; i++) {
     const c = await fetch(`${base}/container/${id}`, auth).then(r => r.json());
     if (c.stopped === "true") {
-      await fetch(`${base}/container/${id}`, { method: "DELETE", ...auth });
-      return;
+      const res = await fetch(`${base}/container/${id}`, { method: "DELETE", ...auth });
+      if (res.ok) return;
+      // fetch resolves on HTTP errors: retry, then give up below
     }
     await new Promise(r => setTimeout(r, 3000));
   }
-  throw new Error("Container did not stop in time");
+  throw new Error("Container was not stopped and deleted in time");
 }
 ```
 
@@ -339,7 +341,8 @@ checks: [references/privileges-and-kernel.md](./references/privileges-and-kernel
 - **`/app` masquerades the container toward routers beyond the host.** A far
   router sees the host's address. Where the container answers with a new
   flow (VXLAN, btest UDP), add a static `srcnat action=accept` above the
-  dynamic rule.
+  dynamic rule. For VXLAN, also remove the stale UDP 4789 conntrack entries
+  left by the failed flow, or they keep the old translation.
 - **A health check replaces the `running` flag** with `healthy` or
   `unhealthy`. Timed-out checks are not killed, and `CMD`/`CMD-SHELL`
   checks are split at every comma.
