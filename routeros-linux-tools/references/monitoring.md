@@ -30,9 +30,11 @@ the defaults.
 
 1. **RouterOS.** Record `/snmp/print` and `/snmp/community/print`. Every
    enabled community answers from the addresses in its `addresses`, and
-   the default `public` allows any. Unless the link is an isolated lab,
-   first set each enabled community's `addresses` to `<linux-seen-ip>/32`,
-   or drop UDP 161 from anyone else in the firewall. Then
+   the default `public` allows any, IPv4 or IPv6. Unless the router is
+   reachable only from the lab, on every interface, first set each enabled
+   community's `addresses` to `<linux-seen-ip>` alone (`/32` for IPv4,
+   `/128` for IPv6), or drop UDP 161 from anyone else in both
+   `/ip/firewall` and `/ipv6/firewall`. Then
    `/snmp/set enabled=yes`. `<community>` is one from the list. The run
    used the default `public`, unrestricted, on a lab network; the
    restriction is an adaptation, not run.
@@ -88,7 +90,7 @@ plain user, `socat` failed with `bind(…0.0.0.0:162): Permission denied`.
    sent `1.3.6.1.4.1.14988.77`, whose value was `test-trap` in hex.
 4. **Clean up.** Set `enabled`, `trap-target`, `trap-version`,
    `trap-community` and any community `addresses` you changed back to the
-   recorded values; remove `trap.bin` and its directory.
+   recorded values; remove `trap.bin`, `trap.pcap` and their directory.
 
 **Source.** [transcript][u-trap]; [listener and decoder][u-trap-sh].
 
@@ -159,12 +161,14 @@ wasn't run.
 
    ```sh
    uvx --from amqtt amqtt & broker=$!
+   up=
    for i in $(seq 40); do
-     ss -l -t -n 'sport = :1883' | grep -q LISTEN && break
-     kill -0 "$broker" 2>/dev/null || { echo "broker exited"; break; }
+     ss -l -t -n 'sport = :1883' | grep -q LISTEN && { up=1; break; }
+     kill -0 "$broker" 2>/dev/null || break
      sleep 1
    done
-   mosquitto_sub -h 127.0.0.1 -t 'test/#' -v
+   if [ -n "$up" ]; then mosquitto_sub -h 127.0.0.1 -t 'test/#' -v
+   else echo "broker not listening: exited or 40 s passed"; fi
    ```
 
 2. **RouterOS.**

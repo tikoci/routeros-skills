@@ -238,10 +238,12 @@ run put it on an empty bridge).
    `local host is behind NAT, sending keep alives` when there is NAT on the
    path. The ping answers. `swanctl --list-sas --uri $V` shows
    `INSTALLED` with packet counts both ways; the mode read
-   `TUNNEL-in-UDP` in the run. Expect that without NAT too:
-   `kernel-libipsec` sends ESP in UDP 4500 unless
-   `charon.plugins.kernel-libipsec.raw_esp` is set (default `no`,
-   [strongSwan docs](https://docs.strongswan.org/docs/5.9/plugins/kernel-libipsec.html)).
+   `TUNNEL-in-UDP` in the run, with NAT on the path. Without NAT
+   (untested), the
+   [strongSwan docs](https://docs.strongswan.org/docs/5.9/plugins/kernel-libipsec.html)
+   say `kernel-libipsec` still uses UDP 4500 unless
+   `charon.plugins.kernel-libipsec.raw_esp = yes` (default `no`) on a
+   platform that supports raw ESP.
    RouterOS logs
    `new ike2 SA (R)` and `peer authorized`.
 4. **Clean up.** `swanctl --terminate --ike r1 --uri $V`, stop `charon`

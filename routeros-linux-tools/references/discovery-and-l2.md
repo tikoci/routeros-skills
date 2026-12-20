@@ -66,7 +66,11 @@ link had only link-local addresses, and why wasn't looked into
 is taken. As a plain user, Nmap skipped the script
 (`not running for lack of privileges`). The server below answers every
 DHCP client on `<router-if>`, so use a link with no other clients, or skip
-step 1 and probe a DHCP server the link already has.
+step 1 and probe a DHCP server the link already has. `<tag>` must be a
+fresh value no object on the router carries yet
+(`/ip/pool/print where comment=<tag>` and the same for the server and
+network list nothing), since clean-up removes by it; the run generated
+one per run ([lab script][r-tag]).
 
 1. **RouterOS.**
 
@@ -191,6 +195,7 @@ MNDP discovery and MAC-Telnet from Linux worked with `centrs discover` and
 [routeros-mac-telnet](../../routeros-mac-telnet/SKILL.md).
 
 [r]: https://github.com/tikoci/app-t3code/blob/6157baedaf88c6d4845227bc8b54f213fbdd1491/docs/research/2026-12-routeros-container-lab/results/7.25.3-x86-chr-tier-r.txt
+[r-tag]: https://github.com/tikoci/app-t3code/blob/6157baedaf88c6d4845227bc8b54f213fbdd1491/docs/research/2026-12-routeros-container-lab/tier-r.sh#L53
 [r-l2]: https://github.com/tikoci/app-t3code/blob/6157baedaf88c6d4845227bc8b54f213fbdd1491/docs/research/2026-12-routeros-container-lab/results/7.25.3-x86-chr-tier-r.txt#L138-L163
 [r-l2-sh]: https://github.com/tikoci/app-t3code/blob/6157baedaf88c6d4845227bc8b54f213fbdd1491/docs/research/2026-12-routeros-container-lab/tier-r-ctr.sh#L280-L288
 [rx-rdisc6]: https://github.com/tikoci/app-t3code/blob/6157baedaf88c6d4845227bc8b54f213fbdd1491/docs/research/2026-12-routeros-container-lab/results/7.25.3-x86-chr-tier-r-exploratory.txt#L61-L70
