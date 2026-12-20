@@ -133,15 +133,16 @@ reachable only from the lab, or firewall the server to the test peer
 1. **Linux.** `python3 -m http.server 8080 --bind 0.0.0.0` in a new
    directory holding only `file.txt`: anyone who reaches the port can read
    everything under it, with no login. `--bind <linux-ip>` narrows it to
-   one address (not run).
+   one address.
 2. **RouterOS.** First check that `/file/print where name=file.txt`
    lists nothing, so clean-up can't remove a file of yours, then
    `/tool/fetch url=http://<linux-ip>:8080/file.txt dst-path=file.txt`
 3. **Verify.** The reply has `status: finished` and `code: 200`; the
    server logs `"GET /file.txt HTTP/1.1" 200`; the file's contents on the
    router match what you served. The run read them through the API's
-   `/file` print; from the CLI, `:put [/file/get file.txt contents]` (an
-   adaptation, not run).
+   `/file` print; from the CLI, `:put [/file/get file.txt contents]`
+   prints them. The CLI checks in steps 2 and 3, and serving with
+   `--bind` and `--directory`, come from a hand check on two 7.25.3 CHRs, 2026-12-20, no transcript.
 4. **Clean up.** `/file/remove file.txt`; stop the server.
 
 **Source.** [transcript][u-fetch], [server log][u-httplog]; [server

@@ -30,14 +30,19 @@ the defaults.
 
 1. **RouterOS.** Record `/snmp/print` and `/snmp/community/print`. Every
    enabled community answers from the addresses in its `addresses`, and
-   the default `public` allows any, IPv4 or IPv6. Unless the router is
+   the default `public` has `addresses=::/0`, which allows any source.
+   Unless the router is
    reachable only from the lab, on every interface, first set each enabled
    community's `addresses` to `<linux-seen-ip>` alone (`/32` for IPv4,
    `/128` for IPv6), or drop UDP 161 from anyone else in both
    `/ip/firewall` and `/ipv6/firewall`. Then
    `/snmp/set enabled=yes`. `<community>` is one from the list. The run
-   used the default `public`, unrestricted, on a lab network; the
-   restriction is an adaptation, not run.
+   used the default `public`, unrestricted, on a lab network. The
+   community restriction was checked afterwards (a hand check on two 7.25.3 CHRs, 2026-12-20, no transcript): with
+   `addresses` set to the querier's `/32`, `/tool/snmp-get` from it
+   answered; set to another address, it timed out. A mixed `/32,/128` list
+   was accepted. An IPv6 query and the firewall alternative weren't tested
+   (RouterOS's `snmp-get` refuses an IPv6 target).
 2. **Linux.**
 
    ```sh
@@ -71,7 +76,7 @@ plain user, `socat` failed with `bind(…0.0.0.0:162): Permission denied`.
 
 2. **RouterOS.** Record `/snmp/print` and `/snmp/community/print` first.
    Enabling SNMP also opens get and walk, so restrict the communities as
-   in step 1 of the recipe above (an adaptation, not run).
+   in step 1 of the recipe above.
 
    ```routeros
    /snmp/set enabled=yes trap-target=<linux-ip> trap-version=2 trap-community=<community>

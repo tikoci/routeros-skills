@@ -55,7 +55,9 @@ first (`connection/add` without one failed with `missing =instance=`).
    ```
 
 3. **Verify.** `/routing/bgp/session/print where established` lists the
-   session (the run read `established=true` from structured output), and
+   session, flagged `E - ESTABLISHED`, and lists nothing before it comes up
+   (a hand check on two 7.25.3 CHRs, 2026-12-20, no transcript; the run read `established=true` from structured
+   output), and
    `/ip/route/print where bgp` has `<linux-prefix>` via `<linux-ip>`. On
    Linux, `birdc -s bird.ctl show protocols` shows `Established` and
    `birdc -s bird.ctl show route all` has `<router-prefix>` with
