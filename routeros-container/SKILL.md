@@ -302,9 +302,43 @@ Selected properties from `/container/add`. This is **not exhaustive** — use `r
 | `start-on-boot` | Auto-start container on device boot (`yes`/`no`) |
 | `workdir` | Override working directory |
 | `name` | Container name (for `[find where name=...]`) |
-| `devices` | Pass through physical devices (7.20+) |
+| `devices` | Pass through the router's PCI or SCSI hardware (7.20+); not Docker-style `/dev` nodes[^lab] |
 | `cpu-list` | CPU core affinity |
 | `memory-high` | RAM usage limit in bytes |
+
+## Privileges, Kernel Features and Health (measured on 7.25.3 x86)
+
+Measured on a 7.25.3 x86 CHR; arm64 and physical routers were not
+measured.[^lab] Details, the link-type table, the `/app` masquerade and health
+checks: [references/privileges-and-kernel.md](./references/privileges-and-kernel.md).
+
+- **Root in the container has every capability, privileged or not; a
+  non-root user has none, privileged or not** (both modes measured on
+  Alpine). `privileged=yes` widens `/dev`
+  and turns unprivileged ICMP sockets off (`ping_group_range` `1 0`). It
+  grants no capability. Use `/container/shell <name> user=root cmd="…"` when
+  a step needs root.
+- **Non-root can't listen below 1024** (`ip_unprivileged_port_start=1024`)
+  and can't `ping` unless its gid is 65534 (`ping_group_range` `65534
+  65534`).
+- **`/dev/net/tun` is in every container** (mode 666). `/dev/kvm` is there
+  only where the host exposes virtualization, and is root only. An
+  unprivileged container has no `/dev/ppp`.
+- **The router's kernel decides which interfaces exist.** `vxlan`,
+  `bridge`, `veth`, `xfrm`, `tun` and `tap` work as root. GRE, IPIP, `sit`,
+  VTI, VLAN, macvlan, ipvlan, dummy, bond, geneve, L2TPv3, kernel WireGuard
+  and kernel IPsec (ESP) don't. VXLAN is the one kernel tunnel that worked;
+  the others run in user space over the tun device: OpenVPN, strongSwan
+  `kernel-libipsec`, `wireguard-go`, ZeroTier.
+- **Of the root qdiscs tried, only `pfifo` was accepted:** no `netem`,
+  `tbf` or `htb` inside a container. Shape with RouterOS queues instead.
+- **`/app` masquerades the container toward routers beyond the host.** A far
+  router sees the host's address. Where the container answers with a new
+  flow (VXLAN, btest UDP), add a static `srcnat action=accept` above the
+  dynamic rule.
+- **A health check replaces the `running` flag** with `healthy` or
+  `unhealthy`. Timed-out checks are not killed, and `CMD`/`CMD-SHELL`
+  checks are split at every comma.
 
 ## Architecture Mapping
 
@@ -347,3 +381,5 @@ Use manual `/container` setup when you need full VETH/bridge/L2 control, such as
 **External docs:**
 
 - MikroTik official docs: <https://help.mikrotik.com/docs/spaces/ROS/pages/84901929/Container>
+
+[^lab]: tikoci/app-t3code #7 lab, December 2026: RouterOS 7.25.3 x86_64 CHR under KVM, `alpine:3.22` unprivileged and `privileged=yes`, a Debian-based `/app`, and a second CHR as the protocol peer. Probes, transcripts and write-up: [docs/research/2026-12-routeros-container-lab](https://github.com/tikoci/app-t3code/blob/8e6bafd653ff1f25d89b6e841662a0de925941fe/docs/research/2026-12-routeros-container-lab/README.md).
