@@ -1,5 +1,7 @@
 # Privileges and Kernel Limits Inside a RouterOS Container
 
+<!-- cspell:ignore unhealty -->
+
 Detail for the `routeros-container` skill's "Privileges and Kernel Limits"
 section. Each section ends with a link to its evidence.
 
@@ -95,7 +97,7 @@ What to use instead:
   `ip tuntap add dev <tun> mode tun user <user>`. That user's `openvpn` then
   attaches with `dev <tun>` and `ifconfig-noexec` and needs no capability.
   `wireguard-go` can't use one, because it sets the MTU at start.
-- **PPP needs a VM.** Without `/dev/ppp`, `pppd` and the clients built on it
+- **PPP needs a VM, or (untested) a privileged container.** Without `/dev/ppp`, `pppd` and the clients built on it
   (SSTP, L2TP, PPPoE, PPTP) can't run in an unprivileged container. A
   privileged container had `/dev/ppp`, but no PPP session was tried there.
 - **Shape traffic on the router.** Of the root qdiscs tried, only `pfifo`
@@ -168,7 +170,7 @@ RouterOS runs Docker-style health checks, with these differences:
   Docker, is untested.
 - **Reporting and acting.** `healthcheck-status` keeps the last result and
   about 1 KB of output. `/log` (`container,info`) gets only the transitions,
-  spelled `*** healthy` and `*** unhealty`. `stop-on-unhealthy=yes` stops
+  spelled `*** healthy` and `*** unhealty` (RouterOS's spelling). `stop-on-unhealthy=yes` stops
   the container; with `restart-policy=on-failure`, RouterOS restarts it up
   to `restart-max-count`.
 - **Every health-check change measured restarted the container.** Each of

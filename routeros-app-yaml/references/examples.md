@@ -21,6 +21,12 @@ services:
 
 ## Full-Featured /app (All Properties)
 
+This example shows every key the schema accepts, not what `/app` acts on.
+On 7.25.3, `/app` ignored `container_name:` (the container was still
+`app-<app name>`) and `restart:` (`restart-policy` stayed `no`); see the
+property table in `SKILL.md`. Its health check is bounded with `curl -m`,
+because RouterOS doesn't kill a check that times out.
+
 ```yaml
 name: my-app
 descr: A full-featured example app
@@ -62,7 +68,7 @@ services:
       - db
     user: "1000:1000"
     healthcheck:
-      test: ["CMD", "curl", "-f", "http://localhost/health"]
+      test: ["CMD", "curl", "-f", "-m", "5", "http://localhost/health"]
       interval: "30s"
       timeout: "10s"
       retries: 3

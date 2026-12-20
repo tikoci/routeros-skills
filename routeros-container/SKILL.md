@@ -247,10 +247,10 @@ await fetch(`${base}/container/start`, {
   body: JSON.stringify({ ".id": "*1" }),
 });
 
-// Check status — the state is a flag key with the string "true", present only
-// when set: "running", "stopped" (7.25.3). A container with a health check
-// never sets "running"; print shows healthy/unhealthy, but the REST keys for
-// those have not been read, so this test covers containers without a check
+// Check status — on 7.25.3 the state is a flag key with the string "true",
+// present only when set: "running", "stopped". A container with a health check
+// never sets "running"; the REST keys for its health states have not been
+// read, so this test covers containers without a check
 const status = await fetch(`${base}/container/*1`, auth).then(r => r.json());
 if (status.running === "true") { /* up */ }
 
@@ -260,11 +260,13 @@ await fetch(`${base}/container/stop`, {
   body: JSON.stringify({ ".id": "*1" }),
 });
 
-// Delete — must be fully stopped. Poll .stopped and retry.
+// Delete — must be fully stopped. Poll and retry. 7.25.3 sets "stopped";
+// running === "false" is kept for releases that may still report it (not
+// rechecked before 7.25.3)
 async function deleteContainer(id) {
   for (let i = 0; i < 5; i++) {
     const c = await fetch(`${base}/container/${id}`, auth).then(r => r.json());
-    if (c.stopped === "true") {
+    if (c.stopped === "true" || c.running === "false") {
       const res = await fetch(`${base}/container/${id}`, { method: "DELETE", ...auth });
       if (res.ok) return;
       // fetch resolves on HTTP errors: retry, then give up below
@@ -277,9 +279,9 @@ async function deleteContainer(id) {
 
 ### REST API Gotchas for Containers
 
-- **The state is a flag key, present only when set.** On 7.25.3 x86 over REST, a running container had `"running": "true"`, and a stopped one `"stopped": "true"` with **no `running` key at all**, so `running === "false"` never matches.[^rest-state] `/container/print where …` also offers `starting`, `stopping`, `starting-with-healthcheck`, `healthy` and `unhealthy`. Values are strings, not booleans
-- **A health check replaces `running`** with `healthy`/`unhealthy`, so a poll for `running` never matches such a container ([references/privileges-and-kernel.md](./references/privileges-and-kernel.md#health-checks))
-- **Delete while stopping = HTTP 400** — poll until `stopped` is `"true"` before DELETE
+- **The state is a flag key, present only when set.** On 7.25.3 x86 over REST, a running container had `"running": "true"`, and a stopped one `"stopped": "true"` with **no `running` key at all**, so `running === "false"` never matches there.[^rest-state] Earlier versions of this skill said to poll `running` until `"false"`; which releases reported that wasn't rechecked, so test both, as the example does. `/container/print where …` also offers `starting`, `stopping`, `starting-with-healthcheck`, `healthy` and `unhealthy`. Values are strings, not booleans
+- **A health check replaces `running`.** In `print`, such a container shows `starting-with-healthcheck`, then `healthy` or `unhealthy`, and never `running`, so a poll for `running` never matches it. The REST key names for those states haven't been read yet ([references/privileges-and-kernel.md](./references/privileges-and-kernel.md#health-checks))
+- **Delete while stopping = HTTP 400** — poll until the container is stopped before DELETE
 - **Stop is SIGKILL unless PID 1 catches the stop signal.** On CHR 7.25, RouterOS checked PID 1's `SigCgt` (in `/proc/1/status`) for the configured stop signal, SIGTERM by default, and when that bit was clear it logged `signal 15 (Terminated) not caught, kill immediately` and sent SIGKILL. tini, which blocks signals rather than catching them, was killed this way. Measured by tikoci/app-t3code ([`docs/research/2026-11-routeros-sigterm`](https://github.com/tikoci/app-t3code/tree/037158bbf3c4776cf2be65b03e1d9a2536bceb67/docs/research/2026-11-routeros-sigterm))
 - **`file=` for local tar**, `remote-image=` for registry pull
 - **Container `envlists=`** (plural, 7.20+) references the env list name — note the plural. Pre-7.20 used `envlist=` (singular). See env/mount version history above.
@@ -321,15 +323,18 @@ evidence: [references/privileges-and-kernel.md](./references/privileges-and-kern
   the container has every capability, with or without `privileged=yes`; any
   other user has none. Run those steps with
   `/container/shell <name> user=root cmd="…"`.
-- **A user other than root gets no raw sockets, no ports below 1024 and no
-  `ping`.** The exception is a binary that root marked with `setcap` on the
-  container's root filesystem (not on a volume).
+- **A user other than root gets no raw sockets and no ports below 1024.**
+  It gets `ping` only in an unprivileged container and with gid 65534. The
+  exception to all of these is a binary that root marked with `setcap` on
+  the container's root filesystem (not on a volume).
 - **The router's kernel decides which interfaces exist.** VXLAN is the one
   kernel tunnel; there's no kernel WireGuard, IPsec, GRE, L2TP or VLAN. Use
   user-space tunnels over `/dev/net/tun`, which every container has:
   OpenVPN, strongSwan with `kernel-libipsec`, `wireguard-go`, ZeroTier.
-- **PPP needs a VM.** An unprivileged container has no `/dev/ppp`, so
-  `pppd`-based clients (SSTP, L2TP, PPPoE, PPTP) can't run in it.
+- **PPP needs a VM, or (untested) a privileged container.** An
+  unprivileged container has no `/dev/ppp`, so `pppd`-based clients (SSTP,
+  L2TP, PPPoE, PPTP) can't run in it. A privileged one had `/dev/ppp`, but
+  no PPP session was tried there.
 - **Shape traffic with RouterOS queues.** Of the qdiscs tried, only `pfifo`
   works in a container: no `netem`, `tbf` or `htb`.
 - **An `/app` reaches routers beyond the host as the host.** Its dynamic
