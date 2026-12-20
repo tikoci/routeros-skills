@@ -131,9 +131,10 @@ stub.
    `<linux-ip>`; `ip route show proto bird` lists the learned routes (and
    `<far-prefix>` if you set up the second router); RouterOS has
    `<linux-prefix>` via `<linux-ip>`.
-4. **Clean up.** `birdc -s bird.ctl down`; BIRD removed its kernel routes
-   as it exited in the run, but check that `ip route show proto bird` is
-   empty and delete any left. Then remove the RouterOS interface template,
+4. **Clean up.** `birdc -s bird.ctl down`. BIRD removed its kernel routes
+   as it exited in the run. Note `ip route show proto bird` before starting;
+   afterwards, if a route the test added is still there, delete that route
+   only, not every `proto bird` route. Then remove the RouterOS interface template,
    area and instance (and the second router's test items).
 
 **Source.** [transcript][r-ospf] (the plain-user attempt first);

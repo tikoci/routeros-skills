@@ -108,9 +108,13 @@ RouterOS lists a Linux host that sends MNDP or LLDP on a discovery
 interface. The run used a short Python sender for each
 ([the script][r-announce-py]):
 
-The script takes the kind (`mndp` or `lldp`), the identity to announce and
-the Linux address as arguments, and has the lab's interface name in `IF`;
-set it to `<linux-if>`.
+The script is a Python snippet that the probe runs with `python3 -c`; it
+takes the kind (`mndp` or `lldp`), the identity to announce and the Linux
+address as arguments, and has the lab's interface name in `IF`. Set `IF` to
+`<linux-if>`. For LLDP that also picks the interface the frame leaves on.
+For MNDP it only fills the advertised MAC and interface name: the broadcast
+to `255.255.255.255` leaves by the host's route, so on a host with several
+links make sure that route uses the test link.
 
 - **MNDP**: a UDP broadcast to port 5678. Any user can send it. The packet
   layout is in [routeros-mndp](../../routeros-mndp/SKILL.md).

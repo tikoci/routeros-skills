@@ -30,12 +30,13 @@ the row:
 - **Limited**: the run failed, or showed less than the row's full name says.
 - **Untested**: no run. Listed only to answer an obvious question.
 
-"Needs" names the Linux privilege in general terms, as an effective
-capability of the process in the network namespace it uses (root in a
-container or user namespace has them only there). "Raw socket" means
-`CAP_NET_RAW`; "interface" means `CAP_NET_ADMIN`; "port < 1024" means
-`CAP_NET_BIND_SERVICE` or a `net.ipv4.ip_unprivileged_port_start` below the
-default 1024. A plain user with no capabilities did everything else.
+"Needs" names the Linux privilege in general terms: an effective
+capability held in the user namespace that owns the network namespace the
+tool uses (so root in a container has it for the container's network only).
+"Raw socket" means `CAP_NET_RAW`; "interface" means `CAP_NET_ADMIN`;
+"port < 1024" means `CAP_NET_BIND_SERVICE`, or
+`net.ipv4.ip_unprivileged_port_start` (default 1024) set at or below that
+port. A plain user with no capabilities did everything else.
 
 ## Routing
 
@@ -56,7 +57,7 @@ default 1024. A plain user with no capabilities did everything else.
 | [`/interface/vxlan`](references/tunnels.md#vxlan) | VXLAN, UDP 4789 | `ip link … type vxlan`, VTEP | interface; kernel `vxlan` | Clean |
 | [`/interface/wireguard`](references/tunnels.md#wireguard-exploratory) | WireGuard, UDP (13231 in the run) | `wireguard-go` + `wg`, peer | interface + `/dev/net/tun` | Exploratory |
 | `/zerotier` | ZeroTier | `zerotier-one`, member | interface + `/dev/net/tun` | Untested with RouterOS: see [routeros-zerotier](../routeros-zerotier/SKILL.md) |
-| `/interface/sstp-*`, `l2tp-*`, `pptp-*`, `pppoe-*` sessions | PPP | `pppd`, `sstpc`, `xl2tpd`, `pppoe` | `/dev/ppp` (absent in an unprivileged RouterOS container) | Untested |
+| `/interface/sstp-*`, `l2tp-*`, `pptp-*`, `pppoe-*` sessions | PPP | `pppd`, `sstpc`, `xl2tpd`, `pppoe` | `/dev/ppp` ([absent in the measured container](references/tunnels.md#not-run-against-routeros)) | Untested |
 | `/interface/gre`, `ipip`, `eoip`, `vlan` | — | `ip link`; EoIP has no mainline Linux driver | kernel support | Untested ([notes](references/tunnels.md#not-run-against-routeros)) |
 
 ## Monitoring

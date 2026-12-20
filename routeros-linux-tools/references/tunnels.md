@@ -143,11 +143,17 @@ was passive.
 `--enable-kernel-libipsec`, and it still needs a network backend
 (`kernel-netlink`)
 ([strongSwan docs](https://docs.strongswan.org/docs/latest/plugins/kernel-libipsec.html)).
-The run's `charon` loaded exactly `random nonce openssl pem pkcs1 x509
-pubkey revocation constraints kernel-libipsec kernel-netlink socket-default
-vici` (the image preloaded them; how a distribution package loads the plugin
-wasn't checked). Check `charon`'s log for `created TUN device: ipsec0` and
-`kernel-libipsec` in `loaded plugins` before going on.
+The lab script preloaded the libraries for `random nonce openssl pem pkcs1
+x509 pubkey revocation constraints kernel-libipsec kernel-netlink
+socket-default vici` into `charon` (an image-specific workaround), and the
+run's `charon` logged `created TUN device: ipsec0`. On a normal install,
+strongSwan's static load list should select the same set: add
+`load = random nonce openssl pem pkcs1 x509 pubkey revocation constraints kernel-libipsec kernel-netlink socket-default vici`
+inside the `charon { }` block below
+([plugin loading](https://docs.strongswan.org/docs/5.9/plugins/pluginLoad.html#_static_load_list)).
+That line is an adaptation, not run. How a distribution package ships the
+plugin wasn't checked. Either way, look for `created TUN device: ipsec0` in
+`charon`'s log before going on.
 
 `<router-subnet>` must contain an address on the router, for the ping (the
 run put it on an empty bridge).

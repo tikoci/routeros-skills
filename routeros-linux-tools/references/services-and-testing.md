@@ -105,10 +105,11 @@ the run showed:
   `authenticate` value afterwards.
 - **RouterOS as client** (`/tool/bandwidth-test address=<linux-ip> …`)
   against `centrs btest server --no-authenticate` (centrs 0.2.0-next.33):
-  TCP worked with `connection-count=1`. Counts 2 and 20, and leaving the
-  count unset (it reported 20), gave `status: test unsupported`
+  TCP worked with `connection-count=1` in both directions. With
+  `direction=receive` (the only direction tried), counts 2 and 20, and
+  leaving the count unset (it reported 20), gave `status: test unsupported`
   ([centrs#653](https://github.com/tikoci/centrs/issues/653)). UDP worked
-  both ways on the same link.
+  both ways on the same link. Stop `centrs btest server` afterwards.
 - **Through NAT, UDP `receive` with RouterOS as client failed.** Linux's
   data is a new flow, so it left with the NAT's address, and the router
   answered with ICMP port unreachable (`rx 0`). With a `srcnat
