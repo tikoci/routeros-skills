@@ -39,6 +39,7 @@ Names distinguish RouterOS knowledge from tikoci tooling:
 | **routeros-legacy-wireless** | The legacy `wireless` package — `/interface/wireless`, legacy CAPsMAN (`/caps-man`) provisioning and access-list gotchas, and 60 GHz W60G links (point-to-multipoint, VLANs over `wlan60-station-N`, the 5 GHz backup bond). |
 | **routeros-tikoci-house** | Pointer for reporting on or contributing to tikoci repos — which repo owns what, how to report a bug or vulnerability, what a PR needs, and where the house skills live. |
 | **routeros-sniffer** | RouterOS packet capture and TZSP streaming — `/tool/sniffer`, firewall sniff-tzsp, Wireshark integration. |
+| **routeros-linux-tools** | Which Linux tool exercises, peers with or observes a RouterOS feature — BIRD for BGP/OSPF, OpenVPN, strongSwan, VXLAN, SNMP, syslog, NetFlow, MQTT, RADIUS, btest, ARP/ND, DHCP/PPPoE discovery, LLDP — with both sides' commands, what the Linux side needs, and whether a lab run backs it. |
 
 ## Install
 
