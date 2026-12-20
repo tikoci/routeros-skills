@@ -6,7 +6,8 @@ Everything here works only on the router's own link. Placeholders:
 link), `<linux-if>` and `<router-if>` for the two ends of the link.
 
 **Tested on.** RouterOS 7.25.3 x86_64 CHR. Linux tools from Debian trixie
-(iputils `arping`, `arp-scan`, `ndisc6`, Nmap 7.95, tcpdump, TShark 4.4.19,
+(Debian's libnet-based `arping` package, `arp-scan`, `ndisc6`, Nmap 7.95,
+tcpdump, TShark 4.4.19,
 Python 3, centrs 0.2.0-next.33) in a container on that CHR, whose container
 bridge was the shared link. Each tool ran as a plain user first (refused,
 except MNDP) and then as root: [transcript][r].
@@ -31,6 +32,9 @@ the capture.
 arping -c2 -w3 -i <linux-if> <router-ip>
 arp-scan -I <linux-if> -q -t 300 -r 1 <subnet>/<len>
 ```
+
+This is the libnet `arping` (Debian package `arping`), where `-i` names
+the interface; iputils' `arping` takes `-I` instead.
 
 **Verify.** `arping`: `2 packets transmitted, 2 packets received`.
 `arp-scan`: a line with `<router-ip>` and the router's MAC.
@@ -70,7 +74,7 @@ is taken. As a plain user, Nmap skipped the script
    /ip/dhcp-server/network/add address=<subnet>/<len> gateway=<router-ip>
    ```
 
-2. **Linux.** `nmap -e <linux-if> --script broadcast-dhcp-discover`
+2. **Linux.** As root: `nmap -e <linux-if> --script broadcast-dhcp-discover`
 3. **Verify.** `DHCP Message Type: DHCPOFFER` with an `IP Offered` from the
    pool, `Router: <router-ip>`, `Server Identifier: <router-ip>` and the
    lease time.
@@ -89,8 +93,9 @@ needs `pppd` and `/dev/ppp`, not run.
    `pppoe.lua:489: bad argument #2 to 'unpack' (data string too short)` on
    RouterOS's reply. A short Python sender worked: an `AF_PACKET` socket
    bound to ethertype `0x8863` sends a PADI (code `0x09`) to the broadcast
-   MAC with an empty Service-Name tag, then reads PADO frames (code `0x07`).
-   [The script][r-padi-py].
+   MAC with an empty Service-Name tag and a Host-Uniq tag, then reads PADO
+   frames (code `0x07`). [The script][r-padi-py] has the lab's interface
+   name in `IF`; set it to `<linux-if>`.
 3. **Verify.** A PADO from the router's MAC listing the service names
    (`''` and `svc1`) and the AC-Name (the router's identity).
 4. **Clean up.** Remove the PPPoE server entry.
@@ -103,6 +108,10 @@ RouterOS lists a Linux host that sends MNDP or LLDP on a discovery
 interface. The run used a short Python sender for each
 ([the script][r-announce-py]):
 
+The script takes the kind (`mndp` or `lldp`), the identity to announce and
+the Linux address as arguments, and has the lab's interface name in `IF`;
+set it to `<linux-if>`.
+
 - **MNDP**: a UDP broadcast to port 5678. Any user can send it. The packet
   layout is in [routeros-mndp](../../routeros-mndp/SKILL.md).
 - **LLDP**: a raw `AF_PACKET` frame (ethertype `0x88cc`) to
@@ -113,9 +122,12 @@ interface. The run used a short Python sender for each
 **Verify.** `/ip/neighbor/print` shows the identity sent,
 `platform=Linux`, and `discovered-by=lldp,mndp`.
 
-`/ip/neighbor/discovery-settings` decides which interfaces listen (the run
-had `discover-interface-list=static`, `protocol=cdp,lldp,mndp`). Linux
-`lldpd` and CDP from Linux weren't run.
+`/ip/neighbor/discovery-settings` decides which interfaces send and listen.
+The run's router had `discover-interface-list=static`,
+`protocol=cdp,lldp,mndp`, `mode=tx-and-rx` and `discover-interval=30s`
+([settings][r-disc-settings]); this recipe and the capture below depend on
+the link's interface being in that list. Linux `lldpd` and CDP from Linux
+weren't run.
 
 **Source.** [transcript][r-announce].
 
@@ -175,6 +187,7 @@ MNDP discovery and MAC-Telnet from Linux worked with `centrs discover` and
 [r-padi-py]: https://github.com/tikoci/app-t3code/blob/6157baedaf88c6d4845227bc8b54f213fbdd1491/docs/research/2026-12-routeros-container-lab/tier-r-ctr.sh#L209-L236
 [r-announce]: https://github.com/tikoci/app-t3code/blob/6157baedaf88c6d4845227bc8b54f213fbdd1491/docs/research/2026-12-routeros-container-lab/results/7.25.3-x86-chr-tier-r.txt#L210-L224
 [r-announce-py]: https://github.com/tikoci/app-t3code/blob/6157baedaf88c6d4845227bc8b54f213fbdd1491/docs/research/2026-12-routeros-container-lab/tier-r-ctr.sh#L186-L208
+[r-disc-settings]: https://github.com/tikoci/app-t3code/blob/6157baedaf88c6d4845227bc8b54f213fbdd1491/docs/research/2026-12-routeros-container-lab/results/7.25.3-x86-chr-tier-r.txt#L18-L20
 [r-capture]: https://github.com/tikoci/app-t3code/blob/6157baedaf88c6d4845227bc8b54f213fbdd1491/docs/research/2026-12-routeros-container-lab/results/7.25.3-x86-chr-tier-r.txt#L189-L209
 [r-capture-sh]: https://github.com/tikoci/app-t3code/blob/6157baedaf88c6d4845227bc8b54f213fbdd1491/docs/research/2026-12-routeros-container-lab/tier-r-ctr.sh#L289-L298
 [r-caps]: https://github.com/tikoci/app-t3code/blob/6157baedaf88c6d4845227bc8b54f213fbdd1491/docs/research/2026-12-routeros-container-lab/results/7.25.3-x86-chr-tier-r.txt#L340-L379

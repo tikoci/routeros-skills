@@ -10,6 +10,11 @@ Linux tools from Debian trixie (net-snmp, socat, nfdump 1.7.5, TShark
 CHR, one routed hop from the router, run as a plain user unless a recipe
 says otherwise. All in one scripted run: [transcript][u].
 
+**Clean-up restores, it doesn't reset.** These recipes change settings a
+router may already use (SNMP, traffic flow). Print each menu before changing
+it and set the recorded values back afterwards, as the run did; don't assume
+the defaults.
+
 ## Contents
 
 - SNMP get and walk
@@ -21,19 +26,20 @@ says otherwise. All in one scripted run: [transcript][u].
 
 ## SNMP get and walk
 
-1. **RouterOS.** `/snmp/set enabled=yes` (the default community is
-   `public`; change it outside a lab).
+1. **RouterOS.** Record `/snmp/print`, then `/snmp/set enabled=yes`.
+   `<community>` is one from `/snmp/community/print`; the run used the
+   default `public`.
 2. **Linux.**
 
    ```sh
-   snmpwalk -v2c -c public -t 3 <router-ip> 1.3.6.1.2.1.1
-   snmpget  -v2c -c public -t 3 <router-ip> 1.3.6.1.2.1.1.5.0
+   snmpwalk -v2c -c <community> -t 3 <router-ip> 1.3.6.1.2.1.1
+   snmpget  -v2c -c <community> -t 3 <router-ip> 1.3.6.1.2.1.1.5.0
    ```
 
 3. **Verify.** `sysDescr.0` reads `RouterOS CHR 7.25.3` (on a CHR),
    `sysObjectID.0` is `1.3.6.1.4.1.14988.1` (MikroTik's enterprise),
    `sysName.0` is the router's identity.
-4. **Clean up.** `/snmp/set enabled=no` if you turned it on.
+4. **Clean up.** Set `enabled` back to the recorded value.
 
 **Source.** [transcript][u-snmp]; [commands][u-snmp-sh].
 
@@ -44,17 +50,17 @@ no trap port setting, so the receiver needs the port < 1024 privilege. As a
 plain user, `socat` failed with `bind(…0.0.0.0:162): Permission denied`.
 
 1. **Linux.** Start the receiver first (as root, or with the port
-   privilege). The run used `socat` to keep the datagram; `snmptrapd` is the
-   usual daemon but wasn't run.
+   privilege). The run used `socat` to keep the datagram and stopped it
+   after 30 s; `snmptrapd` is the usual daemon but wasn't run.
 
    ```sh
    timeout 30 socat -u UDP-RECV:162 OPEN:trap.bin,creat
    ```
 
-2. **RouterOS.**
+2. **RouterOS.** Record `/snmp/print` first.
 
    ```routeros
-   /snmp/set enabled=yes trap-target=<linux-ip> trap-version=2 trap-community=public
+   /snmp/set enabled=yes trap-target=<linux-ip> trap-version=2 trap-community=<community>
    /snmp/send-trap oid=1.3.6.1.4.1.14988.77 type=string value=test-trap
    ```
 
@@ -65,10 +71,11 @@ plain user, `socat` failed with `bind(…0.0.0.0:162): Permission denied`.
    tshark -r trap.pcap -T fields -e snmp.community -e snmp.name -e snmp.value.octets
    ```
 
-   The run showed community `public`, the varbinds `sysUpTime.0`,
-   `snmpTrapOID.0`, `snmpTrapAddress.0` and the sent OID, and the value
-   `test-trap` in hex.
-4. **Clean up.** `/snmp/set trap-target="" trap-version=1`.
+   The run showed community `public` and the varbind OIDs
+   `1.3.6.1.2.1.1.3.0`, `1.3.6.1.6.3.1.1.4.1.0`, `1.3.6.1.6.3.18.1.3` and the
+   sent `1.3.6.1.4.1.14988.77`, whose value was `test-trap` in hex.
+4. **Clean up.** Set `enabled`, `trap-target`, `trap-version` and
+   `trap-community` back to the recorded values; remove `trap.bin`.
 
 **Source.** [transcript][u-trap]; [listener and decoder][u-trap-sh].
 
@@ -90,7 +97,7 @@ plain user, `socat` failed with `bind(…0.0.0.0:162): Permission denied`.
    ```
 
 3. **Verify.** `syslog.txt` holds `script,info syslog-test-1`.
-4. **Clean up.** Remove the logging rule, then the action.
+4. **Clean up.** Remove the logging rule, then the action; stop `socat`.
 
 **Gotcha.** RouterOS ends a message with no newline, so datagrams appended
 to one file run together. A receiver that splits on newlines needs to split
@@ -106,7 +113,8 @@ on datagrams instead.
    mkdir nf && nfcapd -w nf -p 9995 -t 60
    ```
 
-2. **RouterOS.** `/ip/traffic-flow/target` takes no `comment` (7.25.3).
+2. **RouterOS.** Record `/ip/traffic-flow/print`.
+   `/ip/traffic-flow/target` takes no `comment` (7.25.3).
 
    ```routeros
    /ip/traffic-flow/set enabled=yes interfaces=<router-if> active-flow-timeout=10s inactive-flow-timeout=10s
@@ -115,9 +123,10 @@ on datagrams instead.
 
 3. **Verify.** Generate traffic through `<router-if>`, wait for the flow
    timeout, stop `nfcapd` (`SIGTERM` flushes the file), then
-   `nfdump -R nf`. The run listed flows of every protocol on the link,
-   with a summary line.
-4. **Clean up.** Remove the target; restore `/ip/traffic-flow` (default
+   `nfdump -R nf`. The run listed UDP, TCP and ICMP flow records and a
+   `Summary:` line.
+4. **Clean up.** Remove the target and set `/ip/traffic-flow` back to the
+   recorded values (on the run's router those were
    `enabled=no interfaces=all active-flow-timeout=30m inactive-flow-timeout=15s`).
 
 **Source.** [transcript][u-netflow]; [setup][u-setup] (lines 89–92).
@@ -150,7 +159,8 @@ wasn't run.
 4. **Clean up.** `/iot/mqtt/disconnect broker=b1`, then
    `/iot/mqtt/brokers/remove b1`. Removing a connected broker fails
    (`Broker is connected`). The `recv` list keeps old messages until
-   `/iot/mqtt/subscriptions/recv/clear`.
+   `/iot/mqtt/subscriptions/recv/clear`. Stop `mosquitto_sub` and the
+   broker.
 
 **Source.** [transcript][u-mqtt], [what the subscriber got][u-mqtt-sub];
 [broker and subscriber][u-mqtt-sh]; [teardown notes][ux-mqtt].

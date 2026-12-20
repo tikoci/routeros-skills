@@ -184,6 +184,7 @@ lastuser
 LDP
 LHG
 libipsec
+libnet
 libpcap
 licences
 LLDP
@@ -493,6 +494,7 @@ userscript
 userspace
 usr
 uvx
+varbind
 varbinds
 varname
 vdi

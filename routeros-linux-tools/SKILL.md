@@ -30,10 +30,12 @@ the row:
 - **Limited**: the run failed, or showed less than the row's full name says.
 - **Untested**: no run. Listed only to answer an obvious question.
 
-"Needs" names the Linux privilege in general terms. "Raw socket" means root
-or `CAP_NET_RAW`; "interface" means root or `CAP_NET_ADMIN`; "port < 1024"
-means root, `CAP_NET_BIND_SERVICE`, or a lowered
-`net.ipv4.ip_unprivileged_port_start`. A plain user did everything else.
+"Needs" names the Linux privilege in general terms, as an effective
+capability of the process in the network namespace it uses (root in a
+container or user namespace has them only there). "Raw socket" means
+`CAP_NET_RAW`; "interface" means `CAP_NET_ADMIN`; "port < 1024" means
+`CAP_NET_BIND_SERVICE` or a `net.ipv4.ip_unprivileged_port_start` below the
+default 1024. A plain user with no capabilities did everything else.
 
 ## Routing
 
@@ -50,7 +52,7 @@ means root, `CAP_NET_BIND_SERVICE`, or a lowered
 |---|---|---|---|---|
 | [`/interface/ovpn-server`](references/tunnels.md#openvpn-linux-client-to-ovpn-server) | OpenVPN, UDP 1194 | `openvpn`, client | interface + `/dev/net/tun`, or a tun made for the user | Clean |
 | [`/interface/ovpn-client`](references/tunnels.md#openvpn-routeros-client-to-a-linux-server) | OpenVPN, TCP 1194 | `openvpn`, server | interface + `/dev/net/tun` | Clean, lab fixture only |
-| [`/ip/ipsec`, Linux initiates](references/tunnels.md#ipsec-ikev2-psk-with-strongswan) | IKEv2 PSK, UDP 500/4500 | strongSwan `charon` + `swanctl`, initiator | interface; kernel ESP, or `kernel-libipsec` + `/dev/net/tun` | Clean |
+| [`/ip/ipsec`, Linux initiates](references/tunnels.md#ipsec-ikev2-psk-with-strongswan-user-space-esp) | IKEv2 PSK, UDP 500/4500 | strongSwan `charon` + `swanctl`, initiator | interface; port < 1024; `kernel-libipsec` + `/dev/net/tun` | Clean (user-space ESP); kernel ESP Untested |
 | [`/interface/vxlan`](references/tunnels.md#vxlan) | VXLAN, UDP 4789 | `ip link … type vxlan`, VTEP | interface; kernel `vxlan` | Clean |
 | [`/interface/wireguard`](references/tunnels.md#wireguard-exploratory) | WireGuard, UDP (13231 in the run) | `wireguard-go` + `wg`, peer | interface + `/dev/net/tun` | Exploratory |
 | `/zerotier` | ZeroTier | `zerotier-one`, member | interface + `/dev/net/tun` | Untested with RouterOS: see [routeros-zerotier](../routeros-zerotier/SKILL.md) |
@@ -62,11 +64,11 @@ means root, `CAP_NET_BIND_SERVICE`, or a lowered
 | RouterOS feature | Protocol / port | Linux tool and role | Needs | Evidence |
 |---|---|---|---|---|
 | [`/snmp`](references/monitoring.md#snmp-get-and-walk) | SNMP v2c, UDP 161 | `snmpwalk`, `snmpget`, manager | nothing | Clean |
-| [`/snmp` `trap-target`](references/monitoring.md#snmp-trap) | SNMP v2 trap, UDP 162 | `socat` (or `snmptrapd`), receiver; `tshark` to decode | port < 1024 | Clean |
+| [`/snmp` `trap-target`](references/monitoring.md#snmp-trap) | SNMP v2 trap, UDP 162 | `socat`, receiver; `tshark` to decode | port < 1024 | Clean |
 | [`/system/logging/action` `target=remote`](references/monitoring.md#syslog) | syslog, UDP (5514 in the run) | `socat`, receiver | port < 1024 only for 514 | Clean |
 | [`/ip/traffic-flow`](references/monitoring.md#netflow-v9) | NetFlow v9, UDP (9995 in the run) | `nfcapd` + `nfdump`, collector | nothing | Clean |
 | [`/iot/mqtt`](references/monitoring.md#mqtt) (`iot` package) | MQTT, TCP 1883 | `amqtt` broker; `mosquitto_pub`/`_sub` | nothing | Clean |
-| `/ip/traffic-flow` IPFIX, SNMPv3, syslog over TCP/TLS, MQTT over TLS | — | — | — | Untested |
+| `/ip/traffic-flow` IPFIX, SNMPv3, `snmptrapd` as trap receiver, syslog over TCP/TLS, MQTT over TLS | — | — | — | Untested |
 
 ## Services and testing
 
@@ -78,7 +80,7 @@ means root, `CAP_NET_BIND_SERVICE`, or a lowered
 | [`/tool/bandwidth-server`, `/tool/bandwidth-test`](references/services-and-testing.md#bandwidth-test) | btest, TCP 2000 + UDP | `centrs btest client` / `server` | nothing | Clean; see [routeros-tikoci-centrs](../routeros-tikoci-centrs/SKILL.md) |
 | [`/tool/fetch`](references/services-and-testing.md#toolfetch-from-a-linux-http-server) | HTTP (8080 in the run) | `python3 -m http.server`, server | port < 1024 only for 80 | Clean |
 | [`/ip/service` www](references/services-and-testing.md#webfig-answers) | HTTP 80 | `curl`, client | nothing | Clean; browser use: [routeros-webfig](../routeros-webfig/SKILL.md) |
-| `/ip/service` api, www (REST), ssh | API 8728, HTTP, SSH 22 | `centrs execute` | nothing | API and REST Clean; SSH Limited (`auth/failed`: centrs SSH takes keys only, and no key was set up). See [routeros-tikoci-centrs](../routeros-tikoci-centrs/SKILL.md) |
+| `/ip/service` api, www (REST), ssh | API 8728, HTTP, SSH 22 | `centrs execute … /system/identity/print`, client | nothing | Identity read over API and REST Clean ([run](https://github.com/tikoci/app-t3code/blob/6157baedaf88c6d4845227bc8b54f213fbdd1491/docs/research/2026-12-routeros-container-lab/results/7.25.3-x86-chr-tier-u.txt#L192-L217)); SSH Limited (`auth/failed`: centrs SSH takes keys only, and no key was set up). See [routeros-tikoci-centrs](../routeros-tikoci-centrs/SKILL.md) |
 | [ICMP to a router](references/services-and-testing.md#ping-traceroute-mtr) | ICMP echo, traceroute | `ping`, `traceroute -I`/`-T`, `mtr` | raw socket, or `ping_group_range` for `ping`; `mtr` uses its own helper | Clean |
 | [Service ports on a named router](references/services-and-testing.md#confirm-service-ports) | TCP | `nmap -sS` | raw socket | Clean |
 | RADIUS CoA, RouterOS as RADIUS client to Linux, DoH, HTTPS fetch | — | — | — | Untested |

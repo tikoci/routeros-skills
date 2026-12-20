@@ -13,6 +13,10 @@ router, which masqueraded Linux's outbound flows. A plain user ran
 everything except the raw-socket tools. Throughput numbers from the run mean
 nothing: the CHRs had free licenses (1 Mbps upload per interface).
 
+**Clean-up restores, it doesn't reset.** Print a menu before changing it and
+set the recorded values back afterwards, as the run did; a router may
+already serve DNS, run User Manager or require btest authentication.
+
 ## Contents
 
 - DNS
@@ -27,7 +31,7 @@ nothing: the CHRs had free licenses (1 Mbps upload per interface).
 
 ## DNS
 
-1. **RouterOS.**
+1. **RouterOS.** Record `/ip/dns/print`.
 
    ```routeros
    /ip/dns/set allow-remote-requests=yes
@@ -36,15 +40,15 @@ nothing: the CHRs had free licenses (1 Mbps upload per interface).
 
 2. **Linux.** `dig +short +time=3 +tries=1 @<router-ip> test.lab`
 3. **Verify.** It prints `<router-ip>`.
-4. **Clean up.** Remove the static entry; `/ip/dns/set allow-remote-requests=no`
-   unless the router serves DNS anyway.
+4. **Clean up.** Remove the static entry; set `allow-remote-requests` back
+   to the recorded value.
 
 **Source.** [transcript][u-snmp-dns]; [setup][u-setup] (lines 79–81).
 
 ## RADIUS authentication to User Manager
 
-1. **RouterOS.** The router entry's `address` is the client (NAS) address the
-   request arrives from:
+1. **RouterOS.** Record `/user-manager/print`. The router entry's
+   `address` is the client (NAS) address the request arrives from:
 
    ```routeros
    /user-manager/set enabled=yes
@@ -61,8 +65,8 @@ nothing: the CHRs had free licenses (1 Mbps upload per interface).
 3. **Verify.** `Received Access-Accept … from <router-ip>:1812`. A wrong
    password gets `Access-Reject` with
    `Reply-Message = "Username or Password wrong."`.
-4. **Clean up.** Remove the user and router entry;
-   `/user-manager/set enabled=no`.
+4. **Clean up.** Remove the user and router entry; set `enabled` back to
+   the recorded value.
 
 **Source.** [transcript][u-radius]; [commands][u-radius-sh]; [setup][u-setup]
 (lines 95–100).
@@ -83,6 +87,9 @@ disconnect: there was no live session to end, and CoA wasn't sent.
 echo "User-Name=<user>" | radclient -r 1 -t 3 -x <router-ip>:3799 disconnect <secret>
 ```
 
+Record `/radius/incoming/print` first. Clean up: remove the `/radius` entry
+and set `accept` back to the recorded value.
+
 **Source.** [transcript][u-radius] (lines 170–175).
 
 ## Bandwidth test
@@ -94,11 +101,12 @@ the run showed:
 
 - **Linux as client** (`centrs btest client <router-ip> --protocol tcp|udp
   --direction receive|transmit`) against `/tool/bandwidth-server` with
-  `authenticate=no`: all four combinations finished.
+  `authenticate=no`: all four combinations finished. Restore the recorded
+  `authenticate` value afterwards.
 - **RouterOS as client** (`/tool/bandwidth-test address=<linux-ip> …`)
-  against `centrs btest server --no-authenticate`: TCP worked only with
-  `connection-count=1`; any other count, including the default, gave
-  `status: test unsupported`
+  against `centrs btest server --no-authenticate` (centrs 0.2.0-next.33):
+  TCP worked with `connection-count=1`. Counts 2 and 20, and leaving the
+  count unset (it reported 20), gave `status: test unsupported`
   ([centrs#653](https://github.com/tikoci/centrs/issues/653)). UDP worked
   both ways on the same link.
 - **Through NAT, UDP `receive` with RouterOS as client failed.** Linux's
@@ -116,9 +124,11 @@ the run showed:
    holding `file.txt`.
 2. **RouterOS.**
    `/tool/fetch url=http://<linux-ip>:8080/file.txt dst-path=file.txt`
-3. **Verify.** The reply has `status: finished` and `code: 200`;
-   `/file/print where name=file.txt` shows its contents; the server logs
-   `"GET /file.txt HTTP/1.1" 200`.
+3. **Verify.** The reply has `status: finished` and `code: 200`; the
+   server logs `"GET /file.txt HTTP/1.1" 200`; the file's contents on the
+   router match what you served. The run read them through the API's
+   `/file` print; from the CLI, `:put [/file/get file.txt contents]` (an
+   adaptation, not run).
 4. **Clean up.** `/file/remove file.txt`; stop the server.
 
 **Source.** [transcript][u-fetch], [server log][u-httplog]; [server
@@ -135,9 +145,9 @@ start][u-listeners] (line 150).
 
 **Needs.** `ping` needs a raw socket, or ICMP datagram sockets for the
 user's group (`net.ipv4.ping_group_range`). `traceroute -I` (ICMP) and
-`-T` (TCP SYN) need a raw socket. `mtr` hands raw sockets to its helper
-`mtr-packet`, which had `cap_net_raw` in the run's Debian install, so a
-plain user ran it.
+`-T` (TCP SYN) need a raw socket. `mtr` leaves the sockets to its helper
+`mtr-packet`, which had `cap_net_raw=ep` in the run's Debian install, so a
+plain user ran `mtr`.
 
 ```sh
 ping -c2 -W2 <router-ip>
@@ -161,9 +171,9 @@ To check which management services answer on a router you administer:
 nmap -n -sS -p 22,80,179,8728 <router-ip>
 ```
 
-A SYN scan needs a raw socket (as a plain user, Nmap said
-`You requested a scan type which requires root privileges.`). The run
-reported `22/tcp open ssh`, `80/tcp open http`, `179/tcp closed bgp` and
+The run ran this as root. As a plain user, Nmap said
+`You requested a scan type which requires root privileges.`; Nmap's
+capability-based mode (`--privileged`) wasn't tried. The run reported `22/tcp open ssh`, `80/tcp open http`, `179/tcp closed bgp` and
 `8728/tcp open` on a default CHR. A TCP connect scan (`-sT`), which needs no
 privilege, wasn't run. [Transcript][r-syn].
 

@@ -20,8 +20,8 @@ had a route back to the Linux subnet.
 
 **Needs.** BIRD as a passive peer. RouterOS connects to the port you give
 it, so a plain user can listen on 1024 or above; listening on 179 needs the
-port < 1024 privilege. RouterOS 7 needs a `/routing/bgp/instance` before a
-connection (7.25.3 rejected `connection/add` with `missing =instance=`).
+port < 1024 privilege. On 7.25.3 a connection needs a `/routing/bgp/instance`
+first (`connection/add` without one failed with `missing =instance=`).
 
 1. **Linux.** `bird.conf` (one protocol per router; `multihop` when the
    router isn't on the same link):
@@ -103,6 +103,11 @@ stub.
    /routing/ospf/interface-template/add area=a0 interfaces=<router-if> type=broadcast
    ```
 
+   The run also had a second router beyond it, in the same area on the
+   routers' shared link, advertising a test prefix from a passive template
+   (an empty bridge with `<far-prefix>`'s address). That is optional; it is
+   what shows routes from beyond the neighbor reaching Linux.
+
 2. **Linux.** As root (or with `CAP_NET_RAW` and `CAP_NET_ADMIN`):
 
    ```text
@@ -120,15 +125,16 @@ stub.
    bird -c bird.conf -s bird.ctl
    ```
 
-3. **Verify.** Wait about 45 s (the broadcast wait time is 40 s).
-   `birdc -s bird.ctl show ospf neighbors` shows `Full`;
+3. **Verify.** Wait up to a minute (the broadcast wait time is 40 s; the
+   run waited 55 s). `birdc -s bird.ctl show ospf neighbors` shows `Full`;
    `/routing/ospf/neighbor/print` on RouterOS shows `state=Full` for
-   `<linux-ip>`; `ip route show proto bird` lists the learned routes,
-   including ones from routers beyond the neighbor; RouterOS has
+   `<linux-ip>`; `ip route show proto bird` lists the learned routes (and
+   `<far-prefix>` if you set up the second router); RouterOS has
    `<linux-prefix>` via `<linux-ip>`.
-4. **Clean up.** `birdc -s bird.ctl down` (BIRD removes its kernel routes as
-   it exits), then remove the RouterOS interface template, area and
-   instance.
+4. **Clean up.** `birdc -s bird.ctl down`; BIRD removed its kernel routes
+   as it exited in the run, but check that `ip route show proto bird` is
+   empty and delete any left. Then remove the RouterOS interface template,
+   area and instance (and the second router's test items).
 
 **Source.** [transcript][r-ospf] (the plain-user attempt first);
 [bird.conf for the run][r-ospf-conf].
