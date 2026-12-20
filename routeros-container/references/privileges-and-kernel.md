@@ -59,7 +59,7 @@ Evidence: [phase 1 findings](https://github.com/tikoci/app-t3code/blob/8e6bafd65
 |---|---|---|---|
 | `/dev/net/tun` | present, mode 666 | present | absent |
 | `/dev/kvm` | present where the host exposes virtualization, mode 600 (root only) | present | absent |
-| `/dev/ppp` | absent; root's `mknod` is refused | root could open it | absent |
+| `/dev/ppp` | absent; root's `mknod` is refused | present on one boot (root could open it), absent on an earlier one; what makes it appear is unknown | absent |
 | `ping_group_range` | `65534 65534` | `1 0` | `0 2147483647` |
 | `ip_unprivileged_port_start` | `1024` | `1024` | `0` |
 
@@ -68,8 +68,13 @@ What that means for a user other than root:
 - It can't listen below port 1024.
 - It can't `ping` unless its gid is 65534. In a privileged container no gid
   can, so privileged mode makes `ping` worse.
-- It can open `/dev/net/tun`. Creating an interface on it still needs root
-  (see "Interfaces and tunnels").
+- It can open `/dev/net/tun`. Creating an interface on it in the
+  container's network namespace still needs root (see "Interfaces and
+  tunnels").
+- It can create a `veth` pair and a tun in a new user and network namespace
+  of its own (`unshare -U -r -n`), with no capability. Such a namespace
+  can't reach the container's interface, and only creating the objects was
+  tested, not running a protocol over them.
 
 **`devices=` is not Docker's `--device`.** On `/container` and `/app` it
 passes through the router's PCI or SCSI hardware (completion offers items
@@ -93,17 +98,23 @@ What to use instead:
 - **Tunnels run in user space over `/dev/net/tun`:** OpenVPN (client and
   server), strongSwan with the `kernel-libipsec` plugin, `wireguard-go`, and
   ZeroTier. VXLAN is the one kernel tunnel that worked.
-- **Root can hand a tun to another user.** It creates a persistent tun with
-  `ip tuntap add dev <tun> mode tun user <user>`. That user's `openvpn` then
-  attaches with `dev <tun>` and `ifconfig-noexec` and needs no capability.
+- **Root can hand a tun to another user.** Root creates a persistent tun
+  with `ip tuntap add dev <tun> mode tun user <user>`, gives it an address
+  and brings it up (`ip addr add …`, `ip link set <tun> up`), and adds any
+  routes the deployment needs. That user's `openvpn` then attaches with
+  `dev <tun>` and `ifconfig-noexec`, which leaves the device alone, and
+  needs no capability. The tun is expected to go with a container restart
+  (not tried).
   `wireguard-go` can't use one, because it sets the MTU at start.
 - **PPP needs a VM, or (untested) a privileged container.** Without `/dev/ppp`, `pppd` and the clients built on it
   (SSTP, L2TP, PPPoE, PPTP) can't run in an unprivileged container. A
   privileged container had `/dev/ppp`, but no PPP session was tried there.
 - **Shape traffic on the router.** Of the root qdiscs tried, only `pfifo`
   was accepted. `htb`, `prio`, `sfq`, `fq_codel`, `tbf`, `netem` and `cake`
-  give `Specified qdisc not found`, so emulate delay, loss or rate with
-  RouterOS queues. Ingress qdiscs, filters and policing weren't tried.
+  give `Specified qdisc not found`, so there's no delay, loss or rate
+  emulation inside the container. Limit rate with RouterOS queues; whether
+  RouterOS can emulate a fixed delay or random loss wasn't checked.
+  Ingress qdiscs, filters and policing weren't tried.
 - **`nft` works as root** in the container's own namespace.
 
 Evidence: [tier A findings](https://github.com/tikoci/app-t3code/blob/8e6bafd653ff1f25d89b6e841662a0de925941fe/docs/research/2026-12-routeros-container-lab/README.md#findings-tier-a).
@@ -162,12 +173,15 @@ RouterOS runs Docker-style health checks, with these differences:
   are split at every comma. A plain string runs through the shell as is.
 - **It runs like `/container/shell`:** from outside the container, as the
   container's user, with umask `0000`.
-- **Timing.** Checks run every `start-interval` for the whole start period,
-  even after one passes, and failures inside the start period are ignored.
-  After it, `retries` failures in a row make the container unhealthy, and
-  one pass makes it healthy again. Only checks that failed from the start
-  were measured, so whether an early pass ends the start period, as in
-  Docker, is untested.
+- **Cadence.** Checks run every `start-interval` for the whole start
+  period, even after one passes (Docker switches to `interval` at the first
+  pass), then every `interval`.
+- **Failure counting.** Failures inside the start period are ignored
+  (`within start period, ignore`), measured only with checks that failed
+  from the start. Docker stops ignoring them after the first pass; whether
+  RouterOS does is untested, so don't count on that grace once a check has
+  passed. After the start period, `retries` failures in a row make the
+  container unhealthy, and one pass makes it healthy again.
 - **Reporting and acting.** `healthcheck-status` keeps the last result and
   about 1 KB of output. `/log` (`container,info`) gets only the transitions,
   spelled `*** healthy` and `*** unhealty` (RouterOS's spelling). `stop-on-unhealthy=yes` stops

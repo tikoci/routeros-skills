@@ -319,10 +319,12 @@ defaults. Check these before running network tools in one (measured on
 7.25.3 x86; arm64 and physical routers not yet).[^lab] Details, tables and
 evidence: [references/privileges-and-kernel.md](./references/privileges-and-kernel.md).
 
-- **Network changes need root, and privileged mode doesn't help.** Root in
-  the container has every capability, with or without `privileged=yes`; any
-  other user has none. Run those steps with
-  `/container/shell <name> user=root cmd="…"`.
+- **Changing the container's own network needs root, and privileged mode
+  doesn't help.** Root in the container has every capability, with or
+  without `privileged=yes`; any other user has none. Run those steps with
+  `/container/shell <name> user=root cmd="…"`. Any user can still make a
+  `veth` pair or a tun in a new user and network namespace of its own
+  (`unshare -U -r -n`), which can't reach the container's interface.
 - **A user other than root gets no raw sockets and no ports below 1024.**
   It gets `ping` only in an unprivileged container and with gid 65534. The
   exception to all of these is a binary that root marked with `setcap` on
@@ -336,7 +338,8 @@ evidence: [references/privileges-and-kernel.md](./references/privileges-and-kern
   L2TP, PPPoE, PPTP) can't run in it. A privileged one had `/dev/ppp`, but
   no PPP session was tried there.
 - **Shape traffic with RouterOS queues.** Of the qdiscs tried, only `pfifo`
-  works in a container: no `netem`, `tbf` or `htb`.
+  works in a container: no `netem`, `tbf` or `htb`. RouterOS queues limit
+  rate; emulating delay or loss there wasn't verified.
 - **An `/app` reaches routers beyond the host as the host.** Its dynamic
   masquerade gives the container's outgoing flows the host's address, so
   configure far peers with that. btest UDP `receive` and VXLAN to a far
