@@ -54,7 +54,8 @@ first (`connection/add` without one failed with `missing =instance=`).
        multihop=yes output.network=bgp-out
    ```
 
-3. **Verify.** `/routing/bgp/session/print` shows `established=true`, and
+3. **Verify.** `/routing/bgp/session/print where established` lists the
+   session (the run read `established=true` from structured output), and
    `/ip/route/print where bgp` has `<linux-prefix>` via `<linux-ip>`. On
    Linux, `birdc -s bird.ctl show protocols` shows `Established` and
    `birdc -s bird.ctl show route all` has `<router-prefix>` with

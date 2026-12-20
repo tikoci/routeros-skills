@@ -31,7 +31,10 @@ already serve DNS, run User Manager or require btest authentication.
 
 ## DNS
 
-1. **RouterOS.** Record `/ip/dns/print`.
+1. **RouterOS.** Record `/ip/dns/print`. Remote requests open the
+   resolver on every router address the firewall allows, so off an
+   isolated lab link, limit UDP and TCP 53 to `<linux-seen-ip>` first
+   (not run).
 
    ```routeros
    /ip/dns/set allow-remote-requests=yes
@@ -87,7 +90,9 @@ disconnect: there was no live session to end, and CoA wasn't sent.
 echo "User-Name=<user>" | radclient -r 1 -t 3 -x <router-ip>:3799 disconnect <secret>
 ```
 
-Record `/radius/incoming/print` first. Clean up: remove the `/radius` entry
+Use a test `<user>` with no live session on the router: the request asks
+the router to end that user's session. Record `/radius/incoming/print`
+first. Clean up: remove the `/radius` entry
 and set `accept` back to the recorded value.
 
 **Source.** [transcript][u-radius] (lines 170–175).
@@ -96,8 +101,10 @@ and set `accept` back to the recorded value.
 
 btest is MikroTik's own protocol; centrs speaks it from Linux. The commands
 are in the [centrs btest reference](https://github.com/tikoci/centrs/blob/main/commands/btest/README.md)
-and [routeros-tikoci-centrs](../../routeros-tikoci-centrs/SKILL.md). What
-the run showed:
+and [routeros-tikoci-centrs](../../routeros-tikoci-centrs/SKILL.md). Both
+runs below turned authentication off on the server side, which lets anyone
+who reaches it start a test and load the link: use an isolated lab link,
+or firewall the server to the test peer. What the run showed:
 
 - **Linux as client** (`centrs btest client <router-ip> --protocol tcp|udp
   --direction receive|transmit`) against `/tool/bandwidth-server` with

@@ -71,16 +71,19 @@ step 1 and probe a DHCP server the link already has.
 1. **RouterOS.**
 
    ```routeros
-   /ip/pool/add name=p1 ranges=<first>-<last>
-   /ip/dhcp-server/add name=d1 interface=<router-if> address-pool=p1 lease-time=10m
-   /ip/dhcp-server/network/add address=<subnet>/<len> gateway=<router-ip>
+   /ip/pool/add name=p1 ranges=<first>-<last> comment=<tag>
+   /ip/dhcp-server/add name=d1 interface=<router-if> address-pool=p1 lease-time=10m comment=<tag>
+   /ip/dhcp-server/network/add address=<subnet>/<len> gateway=<router-ip> comment=<tag>
    ```
 
 2. **Linux.** As root: `nmap -e <linux-if> --script broadcast-dhcp-discover`
 3. **Verify.** `DHCP Message Type: DHCPOFFER` with an `IP Offered` from the
    pool, `Router: <router-ip>`, `Server Identifier: <router-ip>` and the
    lease time.
-4. **Clean up.** Remove the network, server and pool.
+4. **Clean up.** Only if you ran step 1: remove what it added by its
+   tag, as the run did, network first, then server, then pool
+   (`/ip/dhcp-server/network/remove [find where comment=<tag>]` and the
+   same for the other two).
 
 **Source.** [transcript][r-dhcp].
 
@@ -126,9 +129,10 @@ links make sure that route uses the test link.
   description and a management address TLV. It needs a raw socket (a plain
   user got `PermissionError: [Errno 1] Operation not permitted`).
 
-**Verify.** `/ip/neighbor/print` shows the identity sent,
-`platform=Linux`, and in `discovered-by` the protocol sent (`mndp` or
-`lldp`). The run sent both before printing and saw `lldp,mndp`.
+**Verify.** `/ip/neighbor/print` shows the identity sent and, in
+`discovered-by`, the protocol sent (`mndp` or `lldp`). `platform=Linux`
+comes only from the MNDP sender. The run sent both before printing and saw
+one entry with `discovered-by=lldp,mndp`.
 
 `/ip/neighbor/discovery-settings` decides which interfaces send and listen.
 The run's router had `discover-interface-list=static`,

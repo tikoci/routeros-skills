@@ -238,8 +238,10 @@ run put it on an empty bridge).
    `local host is behind NAT, sending keep alives` when there is NAT on the
    path. The ping answers. `swanctl --list-sas --uri $V` shows
    `INSTALLED` with packet counts both ways; the mode read
-   `TUNNEL-in-UDP` in the run because NAT on the path made strongSwan
-   encapsulate ESP in UDP 4500 (with no NAT, expect `TUNNEL`; not run).
+   `TUNNEL-in-UDP` in the run. Expect that without NAT too:
+   `kernel-libipsec` sends ESP in UDP 4500 unless
+   `charon.plugins.kernel-libipsec.raw_esp` is set (default `no`,
+   [strongSwan docs](https://docs.strongswan.org/docs/5.9/plugins/kernel-libipsec.html)).
    RouterOS logs
    `new ike2 SA (R)` and `peer authorized`.
 4. **Clean up.** `swanctl --terminate --ike r1 --uri $V`, stop `charon`
@@ -276,16 +278,20 @@ initiates: each VTEP sends to the other's UDP 4789. `<vx-router-ip>` and
 2. **Linux.**
 
    ```sh
-   ip link add vx1 type vxlan id 42 remote <router-ip> local <linux-ip> dstport 4789 dev <linux-if>
-   ip addr add <vx-linux-ip>/30 dev vx1
-   ip link set vx1 up
-   ping -c3 <vx-router-ip>
+   ip link add vx1 type vxlan id 42 remote <router-ip> local <linux-ip> dstport 4789 dev <linux-if> &&
+     ip addr add <vx-linux-ip>/30 dev vx1 &&
+     ip link set vx1 up &&
+     ping -c3 <vx-router-ip>
    ```
+
+   If `ip link add` fails (say a `vx1` already exists), stop there, as the
+   lab script did: don't configure or delete an interface the test didn't
+   create.
 
 3. **Verify.** The ping answers; `ip neigh show dev vx1` has
    `<vx-router-ip>` `REACHABLE`; `ip -s link show vx1` counts RX and TX.
-4. **Clean up.** `ip link del vx1`; remove the RouterOS address, VTEP and
-   interface.
+4. **Clean up.** `ip link del vx1` if the test created it; remove the
+   RouterOS address, VTEP and interface it added.
 
 **Gotchas.**
 
@@ -322,7 +328,7 @@ share a /30.
 - As a plain user on a tun root made for it, `wireguard-go` failed:
   `failed to set MTU of TUN device: operation not permitted`.
 
-[Exploratory block 5][ax-wg].
+[Exploratory block 5][ax-wg] ([build tag][ax-wg-build]).
 
 ## Not run against RouterOS
 
@@ -356,4 +362,5 @@ share a /30.
 [a-vxlan-peer]: https://github.com/tikoci/app-t3code/blob/6157baedaf88c6d4845227bc8b54f213fbdd1491/docs/research/2026-12-routeros-container-lab/results/7.25.3-x86-chr-tier-a.txt#L334-L367
 [a-vxlan-sh]: https://github.com/tikoci/app-t3code/blob/6157baedaf88c6d4845227bc8b54f213fbdd1491/docs/research/2026-12-routeros-container-lab/tier-a-ctr.sh#L572-L582
 [ax-vxlan]: https://github.com/tikoci/app-t3code/blob/6157baedaf88c6d4845227bc8b54f213fbdd1491/docs/research/2026-12-routeros-container-lab/results/7.25.3-x86-chr-tier-a-exploratory.txt#L38-L74
-[ax-wg]: https://github.com/tikoci/app-t3code/blob/6157baedaf88c6d4845227bc8b54f213fbdd1491/docs/research/2026-12-routeros-container-lab/results/7.25.3-x86-chr-tier-a-exploratory.txt#L107-L136
+[ax-wg]: https://github.com/tikoci/app-t3code/blob/6157baedaf88c6d4845227bc8b54f213fbdd1491/docs/research/2026-12-routeros-container-lab/results/7.25.3-x86-chr-tier-a-exploratory.txt#L119-L135
+[ax-wg-build]: https://github.com/tikoci/app-t3code/blob/6157baedaf88c6d4845227bc8b54f213fbdd1491/docs/research/2026-12-routeros-container-lab/results/7.25.3-x86-chr-tier-a-exploratory.txt#L110

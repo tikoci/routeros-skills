@@ -1,7 +1,9 @@
 # Monitoring: SNMP, syslog, NetFlow, MQTT
 
 Recipes for the monitoring rows of [the lookup](../SKILL.md#monitoring).
-Placeholders: `<linux-ip>` and `<router-ip>`. Ports marked "in the run" are
+Placeholders: `<linux-ip>`, `<router-ip>`, and `<linux-seen-ip>`, the
+address the router sees Linux's packets come from (the NAT address if there
+is NAT on the path). Ports marked "in the run" are
 the values the run chose; RouterOS lets you set them.
 
 **Tested on.** RouterOS 7.25.3 x86_64 CHR, with the `iot` package for MQTT.
@@ -26,11 +28,14 @@ the defaults.
 
 ## SNMP get and walk
 
-1. **RouterOS.** Record `/snmp/print`, then `/snmp/set enabled=yes`.
-   `<community>` is one from `/snmp/community/print`; the run used the
-   default `public`, which answers any address. On a shared network,
-   record the community's `addresses` and set it to `<linux-ip>/32` before
-   enabling.
+1. **RouterOS.** Record `/snmp/print` and `/snmp/community/print`. Every
+   enabled community answers from the addresses in its `addresses`, and
+   the default `public` allows any. Unless the link is an isolated lab,
+   first set each enabled community's `addresses` to `<linux-seen-ip>/32`,
+   or drop UDP 161 from anyone else in the firewall. Then
+   `/snmp/set enabled=yes`. `<community>` is one from the list. The run
+   used the default `public`, unrestricted, on a lab network; the
+   restriction is an adaptation, not run.
 2. **Linux.**
 
    ```sh
@@ -54,14 +59,17 @@ plain user, `socat` failed with `bind(…0.0.0.0:162): Permission denied`.
 
 1. **Linux.** Start the receiver first (as root, or with the port
    privilege). The run used `socat` to keep the datagram and stopped it
-   after 30 s; `snmptrapd` is the usual daemon but wasn't run.
+   after 30 s; `snmptrapd` is the usual daemon but wasn't run. Run it in a
+   new, empty directory, as the run did, so the root-written `trap.bin`
+   can't overwrite or later remove another file.
 
    ```sh
    timeout 30 socat -u UDP-RECV:162 OPEN:trap.bin,creat
    ```
 
-2. **RouterOS.** Record `/snmp/print` first. Enabling SNMP also opens
-   get and walk, so restrict the community as in the recipe above.
+2. **RouterOS.** Record `/snmp/print` and `/snmp/community/print` first.
+   Enabling SNMP also opens get and walk, so restrict the communities as
+   in step 1 of the recipe above (an adaptation, not run).
 
    ```routeros
    /snmp/set enabled=yes trap-target=<linux-ip> trap-version=2 trap-community=<community>
@@ -78,8 +86,9 @@ plain user, `socat` failed with `bind(…0.0.0.0:162): Permission denied`.
    The run showed community `public` and the varbind OIDs
    `1.3.6.1.2.1.1.3.0`, `1.3.6.1.6.3.1.1.4.1.0`, `1.3.6.1.6.3.18.1.3` and the
    sent `1.3.6.1.4.1.14988.77`, whose value was `test-trap` in hex.
-4. **Clean up.** Set `enabled`, `trap-target`, `trap-version` and
-   `trap-community` back to the recorded values; remove `trap.bin`.
+4. **Clean up.** Set `enabled`, `trap-target`, `trap-version`,
+   `trap-community` and any community `addresses` you changed back to the
+   recorded values; remove `trap.bin` and its directory.
 
 **Source.** [transcript][u-trap]; [listener and decoder][u-trap-sh].
 
@@ -141,12 +150,20 @@ on datagrams instead.
 `amqtt` (`uvx --from amqtt amqtt`, listening on 1883). Mosquitto's broker
 wasn't run.
 
-1. **Linux.** Start the broker, wait until it listens (the first `uvx`
-   run downloads it; the lab script waited up to 40 s), then a subscriber:
+1. **Linux.** Check that nothing listens on 1883 yet
+   (`ss -l -t -n 'sport = :1883'` prints only its header), or the wait
+   below finds that listener instead. Start the broker and give it up to
+   40 s to listen, as the lab script did (the first `uvx` run downloads
+   it); then start a subscriber. The loop is an adaptation of the lab's
+   wait, not run as written:
 
    ```sh
-   uvx --from amqtt amqtt &
-   until ss -l -t -n 'sport = :1883' | grep -q LISTEN; do sleep 1; done
+   uvx --from amqtt amqtt & broker=$!
+   for i in $(seq 40); do
+     ss -l -t -n 'sport = :1883' | grep -q LISTEN && break
+     kill -0 "$broker" 2>/dev/null || { echo "broker exited"; break; }
+     sleep 1
+   done
    mosquitto_sub -h 127.0.0.1 -t 'test/#' -v
    ```
 
