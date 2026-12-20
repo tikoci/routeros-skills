@@ -310,42 +310,35 @@ Selected properties from `/container/add`. This is **not exhaustive** — use `r
 | `cpu-list` | CPU core affinity |
 | `memory-high` | RAM usage limit in bytes |
 
-## Privileges, Kernel Features and Health (measured on 7.25.3 x86)
+## Privileges and Kernel Limits Inside a Container
 
-Measured on a 7.25.3 x86 CHR; arm64 and physical routers were not
-measured.[^lab] Details, the link-type table, the `/app` masquerade and health
-checks: [references/privileges-and-kernel.md](./references/privileges-and-kernel.md).
+A RouterOS container doesn't behave like a Docker container with Docker's
+defaults. Check these before running network tools in one (measured on
+7.25.3 x86; arm64 and physical routers not yet).[^lab] Details, tables and
+evidence: [references/privileges-and-kernel.md](./references/privileges-and-kernel.md).
 
-- **Root in the container has every capability, privileged or not; a
-  non-root user has none, privileged or not** (both modes measured on
-  Alpine), unless it runs a binary root gave a file capability with
-  `setcap`. `privileged=yes` widens `/dev`
-  and turns unprivileged ICMP sockets off (`ping_group_range` `1 0`). It
-  grants no capability. Use `/container/shell <name> user=root cmd="…"` when
-  a step needs root.
-- **Non-root can't listen below 1024** (`ip_unprivileged_port_start=1024`)
-  and can't `ping`: in an unprivileged container only gid 65534 gets ICMP
-  echo sockets (`ping_group_range` `65534 65534`), in a privileged one none
-  does.
-- **`/dev/net/tun` is in every container** (mode 666). `/dev/kvm` is there
-  only where the host exposes virtualization, and is root only. An
-  unprivileged container has no `/dev/ppp`.
-- **The router's kernel decides which interfaces exist.** `vxlan`,
-  `bridge`, `veth`, `xfrm`, `tun` and `tap` work as root. GRE, IPIP, `sit`,
-  VTI, VLAN, macvlan, ipvlan, dummy, bond, geneve, L2TPv3, kernel WireGuard
-  and kernel IPsec (ESP) don't. VXLAN is the one kernel tunnel that worked;
-  the others run in user space over the tun device: OpenVPN, strongSwan
-  `kernel-libipsec`, `wireguard-go`, ZeroTier.
-- **Of the root qdiscs tried, only `pfifo` was accepted:** no `netem`,
-  `tbf` or `htb` inside a container. Shape with RouterOS queues instead.
-- **`/app` masquerades the container toward routers beyond the host.** A far
-  router sees the host's address. Where the container answers with a new
-  flow (VXLAN, btest UDP), add a static `srcnat action=accept` above the
-  dynamic rule. For VXLAN, also remove the stale UDP 4789 conntrack entries
-  left by the failed flow, or they keep the old translation.
-- **A health check replaces the `running` flag** with `healthy` or
-  `unhealthy`. Timed-out checks are not killed, and `CMD`/`CMD-SHELL`
-  checks are split at every comma.
+- **Network changes need root, and privileged mode doesn't help.** Root in
+  the container has every capability, with or without `privileged=yes`; any
+  other user has none. Run those steps with
+  `/container/shell <name> user=root cmd="…"`.
+- **A user other than root gets no raw sockets, no ports below 1024 and no
+  `ping`.** The exception is a binary that root marked with `setcap` on the
+  container's root filesystem (not on a volume).
+- **The router's kernel decides which interfaces exist.** VXLAN is the one
+  kernel tunnel; there's no kernel WireGuard, IPsec, GRE, L2TP or VLAN. Use
+  user-space tunnels over `/dev/net/tun`, which every container has:
+  OpenVPN, strongSwan with `kernel-libipsec`, `wireguard-go`, ZeroTier.
+- **PPP needs a VM.** An unprivileged container has no `/dev/ppp`, so
+  `pppd`-based clients (SSTP, L2TP, PPPoE, PPTP) can't run in it.
+- **Shape traffic with RouterOS queues.** Of the qdiscs tried, only `pfifo`
+  works in a container: no `netem`, `tbf` or `htb`.
+- **An `/app` reaches routers beyond the host as the host.** Its dynamic
+  masquerade gives the container's outgoing flows the host's address, so
+  configure far peers with that. btest UDP `receive` and VXLAN to a far
+  router break on it; the fix is in the reference.
+- **Health checks differ from Docker's:** the state replaces `running` (see
+  the REST gotchas above), timed-out checks aren't killed, and `CMD` forms
+  are split at every comma.
 
 ## Architecture Mapping
 
