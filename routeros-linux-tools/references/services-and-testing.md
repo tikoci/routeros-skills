@@ -121,9 +121,12 @@ the run showed:
 
 ## `/tool/fetch` from a Linux HTTP server
 
-1. **Linux.** `python3 -m http.server 8080 --bind 0.0.0.0` in a directory
-   holding `file.txt`.
-2. **RouterOS.**
+1. **Linux.** `python3 -m http.server 8080 --bind 0.0.0.0` in a new
+   directory holding only `file.txt`: anyone who reaches the port can read
+   everything under it, with no login. `--bind <linux-ip>` narrows it to
+   one address (not run).
+2. **RouterOS.** First check that `/file/print where name=file.txt`
+   lists nothing, so clean-up can't remove a file of yours, then
    `/tool/fetch url=http://<linux-ip>:8080/file.txt dst-path=file.txt`
 3. **Verify.** The reply has `status: finished` and `code: 200`; the
    server logs `"GET /file.txt HTTP/1.1" 200`; the file's contents on the

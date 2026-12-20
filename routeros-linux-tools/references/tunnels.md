@@ -186,8 +186,10 @@ run put it on an empty bridge).
    }
    ```
 
-   `<dir>/swanctl.conf` (one setting per line: `local { auth = psk id = … }`
-   on one line loaded no connection):
+   `<dir>/swanctl.conf` holds the PSK, so create `<dir>` with
+   `umask 077` (or `chmod 700 <dir>` and `chmod 600` the file) before
+   writing it. One setting per line: `local { auth = psk id = … }` on one
+   line loaded no connection.
 
    ```text
    connections {

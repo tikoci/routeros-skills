@@ -64,7 +64,9 @@ link had only link-local addresses, and why wasn't looked into
 
 **Needs.** A raw socket. This sends a DISCOVER and reads the OFFER; no lease
 is taken. As a plain user, Nmap skipped the script
-(`not running for lack of privileges`).
+(`not running for lack of privileges`). The server below answers every
+DHCP client on `<router-if>`, so use a link with no other clients, or skip
+step 1 and probe a DHCP server the link already has.
 
 1. **RouterOS.**
 
@@ -125,7 +127,8 @@ links make sure that route uses the test link.
   user got `PermissionError: [Errno 1] Operation not permitted`).
 
 **Verify.** `/ip/neighbor/print` shows the identity sent,
-`platform=Linux`, and `discovered-by=lldp,mndp`.
+`platform=Linux`, and in `discovered-by` the protocol sent (`mndp` or
+`lldp`). The run sent both before printing and saw `lldp,mndp`.
 
 `/ip/neighbor/discovery-settings` decides which interfaces send and listen.
 The run's router had `discover-interface-list=static`,

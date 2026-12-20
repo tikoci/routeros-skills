@@ -28,7 +28,9 @@ the defaults.
 
 1. **RouterOS.** Record `/snmp/print`, then `/snmp/set enabled=yes`.
    `<community>` is one from `/snmp/community/print`; the run used the
-   default `public`.
+   default `public`, which answers any address. On a shared network,
+   record the community's `addresses` and set it to `<linux-ip>/32` before
+   enabling.
 2. **Linux.**
 
    ```sh
@@ -39,7 +41,8 @@ the defaults.
 3. **Verify.** `sysDescr.0` reads `RouterOS CHR 7.25.3` (on a CHR),
    `sysObjectID.0` is `1.3.6.1.4.1.14988.1` (MikroTik's enterprise),
    `sysName.0` is the router's identity.
-4. **Clean up.** Set `enabled` back to the recorded value.
+4. **Clean up.** Set `enabled`, and any community `addresses` you
+   changed, back to the recorded values.
 
 **Source.** [transcript][u-snmp]; [commands][u-snmp-sh].
 
@@ -57,7 +60,8 @@ plain user, `socat` failed with `bind(…0.0.0.0:162): Permission denied`.
    timeout 30 socat -u UDP-RECV:162 OPEN:trap.bin,creat
    ```
 
-2. **RouterOS.** Record `/snmp/print` first.
+2. **RouterOS.** Record `/snmp/print` first. Enabling SNMP also opens
+   get and walk, so restrict the community as in the recipe above.
 
    ```routeros
    /snmp/set enabled=yes trap-target=<linux-ip> trap-version=2 trap-community=<community>
@@ -137,10 +141,12 @@ on datagrams instead.
 `amqtt` (`uvx --from amqtt amqtt`, listening on 1883). Mosquitto's broker
 wasn't run.
 
-1. **Linux.** Start the broker and a subscriber:
+1. **Linux.** Start the broker, wait until it listens (the first `uvx`
+   run downloads it; the lab script waited up to 40 s), then a subscriber:
 
    ```sh
    uvx --from amqtt amqtt &
+   until ss -l -t -n 'sport = :1883' | grep -q LISTEN; do sleep 1; done
    mosquitto_sub -h 127.0.0.1 -t 'test/#' -v
    ```
 
