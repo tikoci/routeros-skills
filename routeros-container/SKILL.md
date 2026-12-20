@@ -308,7 +308,7 @@ Selected properties from `/container/add`. This is **not exhaustive** — use `r
 | `start-on-boot` | Auto-start container on device boot (`yes`/`no`) |
 | `workdir` | Override working directory |
 | `name` | Container name (for `[find where name=...]`) |
-| `devices` | Pass through the router's PCI or SCSI hardware (7.20+); not Docker-style `/dev` nodes[^lab] |
+| `devices` | Meant to pass through the router's PCI or SCSI hardware (7.20+; completion offers PCI addresses), not Docker-style `/dev` nodes. On the 7.25.3 CHR no device could be passed; untested on hardware[^lab] |
 | `cpu-list` | CPU core affinity |
 | `memory-high` | RAM usage limit in bytes |
 
@@ -321,14 +321,17 @@ evidence: [references/privileges-and-kernel.md](./references/privileges-and-kern
 
 - **Changing the container's own network needs root, and privileged mode
   doesn't help.** Root in the container has every capability, with or
-  without `privileged=yes`; any other user has none. Run those steps with
+  without `privileged=yes`; any other user has none, apart from a binary
+  root marked with `setcap` (next rule). Run those steps with
   `/container/shell <name> user=root cmd="…"`. Any user can still make a
   `veth` pair or a tun in a new user and network namespace of its own
   (`unshare -U -r -n`), which can't reach the container's interface.
 - **A user other than root gets no raw sockets and no ports below 1024.**
-  It gets `ping` only in an unprivileged container and with gid 65534. The
-  exception to all of these is a binary that root marked with `setcap` on
-  the container's root filesystem (not on a volume).
+  It gets `ping` only in an unprivileged container and with gid 65534. A
+  binary that root marked with `setcap` on the container's root filesystem
+  keeps that capability for any user: tested for `ping` and for capture
+  and scan tools, not for low ports. Volumes mounted `nosuid`, as the
+  tested `/app` volume was, ignore file capabilities.
 - **The router's kernel decides which interfaces exist.** VXLAN is the one
   kernel tunnel; there's no kernel WireGuard, IPsec, GRE, L2TP or VLAN. Use
   user-space tunnels over `/dev/net/tun`, which every container has:

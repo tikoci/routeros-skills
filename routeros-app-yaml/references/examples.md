@@ -25,9 +25,11 @@ This example shows every key the schema accepts, not what `/app` acts on.
 On 7.25.3, `/app` ignored `container_name:` (the container was still
 `app-<app name>`) and `restart:` (`restart-policy` stayed `no`); see the
 property table in `SKILL.md`. Its health check is bounded with `curl -m`,
-because RouterOS doesn't kill a check that times out. With `user:` set, the
+because RouterOS doesn't kill a check that times out, and it only shows
+that nginx answers, not the backend behind it. With `user:` set, the
 service listens above port 1024: a user other than root can't bind lower
-ports in a RouterOS container.
+ports in a RouterOS container unless the binary was given a file
+capability (`cap_net_bind_service`, untested; see `routeros-container`).
 
 ```yaml
 name: my-app
@@ -118,6 +120,7 @@ configs:
           # literal values: placeholder expansion in configs is unverified
           server_name app.example.lan;
           location = /health {
+            # nginx liveness only; proxy it to the backend to check that too
             return 200 "ok";
           }
           location / {
