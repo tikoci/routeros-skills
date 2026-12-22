@@ -68,7 +68,9 @@ has the method and tables.
 | Peer hint with no root server reachable | Controller's network reached `OK`; the same setup without a hint stayed at `REQUESTING_CONFIGURATION` | Direct lab links, no NAT between the nodes |
 | Hint with a bare 10-digit address | `invalid public key in identity` | |
 | Hint address without a port | `invalid value ... for port, an integer required` | |
-| `/zerotier/orbit-moon` | `bad command name` | |
+| `/zerotier/orbit-moon` | `bad command name` | Also on 7.26rc2 |
+| `backup-priorities=""` on a populated list | List empty afterwards | Also on 7.26rc2 |
+| REST `GET /zerotier`, then with `.proplist=name,identity.public` | First reply held the secret identity; second held only the public one | Also on 7.26rc2 |
 
 Version scope is static: the settings are absent from the 7.22 `zerotier` package
 and present in 7.23, 7.24.8, 7.25.3 and 7.26rc2. The 7.23 changelog mentions

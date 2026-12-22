@@ -34,9 +34,10 @@ Enable the default instance before joining a network:[^docs]
 - `/zerotier` is the local node instance. Its 10-digit hexadecimal ZeroTier
   address is the prefix of its public identity; use that address to identify
   the member in Central. It is **not** the interface MAC address. Treat the
-  full identity as sensitive; do not publish private identity material. A REST
-  read of `/zerotier` returned `identity` with its secret key on 7.25.3; read
-  `identity.public` instead.[^cli][^lab2]
+  full identity as sensitive; do not publish private identity material. A plain
+  REST `GET /zerotier` returned `identity` with its secret key on 7.25.3 and
+  7.26rc2. Ask the router for the public half only, so the secret never reaches
+  tool output: `GET /rest/zerotier?.proplist=name,identity.public`.[^cli][^lab2]
 - `/zerotier/interface` has one interface per network membership. Each network
   acts as a virtual Ethernet segment; the interface can be routed or bridged.[^docs]
 - `/zerotier/peer` shows known peers, roles such as `LEAF`/`PLANET`, and tunnel
@@ -86,24 +87,25 @@ only its generated CLI reference does.[^multi]
 
 **Failover between uplinks.** `backup-priorities` on the instance turns on
 ZeroTier's active-backup bonding. Each entry is `interface:priority`, and the
-lower number is preferred:
+lower number is preferred. Replace `ether2` and `ether3` with your own uplinks:
 
 ```routeros
-/zerotier/set zt1 backup-priorities=ether1:1,lte1:2
+/zerotier/set zt1 backup-priorities=ether2:1,ether3:2
 /zerotier/peer/print
 ```
 
 - In a two-node 7.25.3 lab with the setting on both nodes, peers showed `bonded`,
   disabling the preferred link lost one ping at one-second intervals, and traffic
   returned when the link did. Without the setting, `bonded` stayed off.[^lab2]
-- Active-backup is the only policy. RouterOS has no setting for ZeroTier's other
-  bonding policies or for its low-bandwidth mode.[^m2ir]
+- Active-backup is the only policy. Through 7.26rc2, RouterOS has no setting for
+  ZeroTier's other bonding policies or for its low-bandwidth mode.[^m2ir]
 - Changing it restarts the ZeroTier service, so expect a short interruption.
   `backup-priorities=""` turns it off.[^lab2]
 
 **Fixed addresses for a peer.** `/zerotier/peer/hint` tells the instance where a
 known peer listens. Use the peer's full *public* identity, not its 10-digit
-address, and give every address a port:
+address. Replace `198.51.100.1/9993` with an address and UDP port where this
+router can reach the peer; the port is required:
 
 ```routeros
 # On the peer: copy this value
@@ -118,9 +120,9 @@ RouterOS-hosted network stayed at `REQUESTING_CONFIGURATION`. A hint for the
 controller router brought it to `OK`. A hint helps one node reach one peer; that
 peer does not become a relay for others.[^lab2]
 
-There are no moon commands: `/zerotier` shows a read-only `moons` list, but
-`orbit-moon` is `bad command name` on 7.25.3. For reaching a known peer directly,
-use a hint.[^lab2]
+The CLI and REST have no working moon command: `/zerotier` has a read-only
+`moons` property, but `orbit-moon` is `bad command name` on 7.25.3 and 7.26rc2.
+To reach a known peer directly, use a hint.[^lab2]
 
 ## Managed addresses and routes
 
@@ -218,7 +220,7 @@ pool planning.
 - `routeros-firewall` — interface lists and rule ordering
 
 [^lab]: [Grounding](./references/grounding.md) distinguishes the original issue's lab reports from this review's independent checks.
-[^lab2]: arm64 CHR 7.25.3 runs on 2026-12-22, see [Grounding](./references/grounding.md#bonding-and-peer-hints-7253).
+[^lab2]: arm64 CHR runs on 2026-12-22, on 7.25.3 unless the text names another version, see [Grounding](./references/grounding.md#bonding-and-peer-hints-7253).
 [^m2ir]: Comparison of the `zerotier` package across releases in the public [m2ir research note](https://github.com/tikoci/m2ir/blob/main/work/2026-12-zerotier-moons/README.md).
 [^multi]: MikroTik CLI references: [`backup-priorities`](https://manual.mikrotik.com/docs/cli-reference/zerotier/) and [peer hint](https://manual.mikrotik.com/docs/cli-reference/zerotier/peer/hint/); the [ZeroTier article](https://manual.mikrotik.com/docs/virtual-private-networks/zerotier/) mentions neither (checked 2026-12-22). First version from the package comparison in [Grounding](./references/grounding.md#bonding-and-peer-hints-7253).
 [^docs]: MikroTik [ZeroTier manual](https://manual.mikrotik.com/docs/virtual-private-networks/zerotier).
