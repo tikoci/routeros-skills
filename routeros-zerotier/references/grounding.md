@@ -54,6 +54,32 @@ Central plan/API and flow-rule statements were checked against ZeroTier's
 [rules guide](https://docs.zerotier.com/rules/). These account entitlements and
 defaults can change; inspect the current console when operating a network.
 
+## Bonding and peer hints (7.25.3)
+
+Run on 2026-12-22 on arm64 CHRs under QEMU TCG: two nodes with two direct links
+between them, one node hosting the network. The public
+[m2ir research note](https://github.com/tikoci/m2ir/blob/main/work/2026-12-zerotier-moons/README.md)
+has the method and tables.
+
+| Probe | Result | Evidence boundary |
+|---|---|---|
+| `backup-priorities` empty, then set on both nodes | `bonded` off, then on; preferred path on the link with the lower number, and it moved when the numbers were swapped | Set on both ends; one-sided use not tested |
+| Preferred link disabled during a one-second ping, then enabled | One ping lost; path returned to the preferred link | One run on virtual Ethernet, not LTE or NAT |
+| Peer hint with no root server reachable | Controller's network reached `OK`; the same setup without a hint stayed at `REQUESTING_CONFIGURATION` | Direct lab links, no NAT between the nodes |
+| Hint with a bare 10-digit address | `invalid public key in identity` | |
+| Hint address without a port | `invalid value ... for port, an integer required` | |
+| `/zerotier/orbit-moon` | `bad command name` | Also on 7.26rc2 |
+| `backup-priorities=""` on a populated list | List empty afterwards | Also on 7.26rc2 |
+| REST `GET /zerotier`, then with `.proplist=name,identity.public` | First reply held the secret identity; second held only the public one | Also on 7.26rc2 |
+
+Version scope is static: the settings are absent from the 7.22 `zerotier` package
+and present in 7.23, 7.24.8, 7.25.3 and 7.26rc2. The 7.23 changelog mentions
+neither. WinBox gained peer hint and controller settings in
+[7.26beta3](https://download.mikrotik.com/routeros/7.26beta3/CHANGELOG). The
+WebFig descriptor file in the 7.26rc2 package lists those settings and
+`backup-priorities`; the one in 7.25.3 does not. The screens themselves were not
+opened. On earlier versions use the CLI or REST.
+
 ## Release anchors
 
 The official changelogs contain these ZeroTier changes:
@@ -62,6 +88,7 @@ The official changelogs contain these ZeroTier changes:
 |---|---|---|
 | [7.3](https://download.mikrotik.com/routeros/7.3/CHANGELOG) | Controller configuration added | Older statements that RouterOS cannot be a controller are stale |
 | [7.17](https://download.mikrotik.com/routeros/7.17/CHANGELOG) | Debug logging added | Logging availability is version-dependent |
+| 7.23 | Not in the changelog: `backup-priorities` and `/zerotier/peer/hint` first appear in the package | Not available on 7.22 or earlier |
 | [7.20.8](https://download.mikrotik.com/routeros/7.20.8/CHANGELOG) | Route removal improved | Do not generalize older route-removal observations to all versions |
 
 The [later issue scope discussion](https://github.com/tikoci/routeros-skills/issues/26#issuecomment-6564171138)
