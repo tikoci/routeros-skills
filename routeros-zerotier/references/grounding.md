@@ -74,9 +74,11 @@ has the method and tables.
 
 Version scope is static: the settings are absent from the 7.22 `zerotier` package
 and present in 7.23, 7.24.8, 7.25.3 and 7.26rc2. The 7.23 changelog mentions
-neither. WinBox and WebFig gained peer hint and controller settings in
-[7.26beta3](https://download.mikrotik.com/routeros/7.26beta3/CHANGELOG), so on
-earlier versions use the CLI or REST.
+neither. WinBox gained peer hint and controller settings in
+[7.26beta3](https://download.mikrotik.com/routeros/7.26beta3/CHANGELOG). The
+WebFig descriptor file in the 7.26rc2 package lists those settings and
+`backup-priorities`; the one in 7.25.3 does not. The screens themselves were not
+opened. On earlier versions use the CLI or REST.
 
 ## Release anchors
 
